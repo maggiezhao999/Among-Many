@@ -1,0 +1,675 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BUBBLE — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* HEADER */
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+  margin: 0 0 14px;
+}
+
+.description {
+  color: #999;
+  font-size: 12px;
+  line-height: 1.9;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  border: 1px solid #555;
+  padding: 12px 15px;
+  background: transparent;
+  color: white;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: white;
+  color: black;
+}
+
+/* FOOTER */
+
+footer {
+  position: fixed;
+  bottom: 30px;
+  left: 42px;
+  right: 42px;
+
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+
+  color: #777;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+
+  pointer-events: none;
+}
+
+#counter {
+  color: #ddd;
+}
+
+@media(max-width:700px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  .description {
+    font-size: 11px;
+  }
+
+  button {
+    font-size: 9px;
+    padding: 10px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="bubbleCanvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow"></div>
+    <h1>BUBBLE</h1>
+    <div class="description">
+
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <span>CLICK / DRAG / SHIFT + CLICK</span>
+  <span id="counter"></span>
+</footer>
+
+<script>
+const canvas = document.getElementById("bubbleCanvas");
+const ctx = canvas.getContext("2d");
+
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+const counter = document.getElementById("counter");
+
+let W, H, dpr;
+let bubbles = [];
+let effects = [];
+let draggedBubble = null;
+let pointerDown = null;
+let lastTime = 0;
+
+const INITIAL_BUBBLES = 24;
+const MAX_BUBBLES = 90;
+
+const pointer = {
+  x: -1000,
+  y: -1000,
+  vx: 0,
+  vy: 0,
+  active: false
+};
+
+// ---------- CANVAS ----------
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+window.addEventListener("resize", resize);
+
+// ---------- BUBBLE ----------
+
+class Bubble {
+  constructor(x, y, radius) {
+    this.x = x;
+    this.y = y;
+    this.r = radius;
+
+    this.vx = (Math.random() - 0.5) * 0.5;
+    this.vy = (Math.random() - 0.5) * 0.5;
+
+    this.phase = Math.random() * Math.PI * 2;
+    this.age = 0;
+    this.dragged = false;
+    this.alive = true;
+  }
+
+  update(dt, time) {
+    if (this.dragged) return;
+
+    const step = dt * 60;
+
+    this.age += dt;
+
+    // Gentle floating motion
+    this.vx += Math.sin(time * 0.0004 + this.phase) * 0.004 * step;
+    this.vy += Math.cos(time * 0.0005 + this.phase) * 0.004 * step;
+
+    // Cursor repulsion
+    if (pointer.active) {
+      const dx = this.x - pointer.x;
+      const dy = this.y - pointer.y;
+      const d = Math.hypot(dx, dy);
+
+      if (d > 1 && d < this.r + 75) {
+        const influence = 1 - d / (this.r + 75);
+
+        this.vx += dx / d * influence * 0.035 * step;
+        this.vy += dy / d * influence * 0.035 * step;
+      }
+    }
+
+    this.vx *= Math.pow(0.992, step);
+    this.vy *= Math.pow(0.992, step);
+
+    const speed = Math.hypot(this.vx, this.vy);
+
+    if (speed > 1.2) {
+      this.vx = this.vx / speed * 1.2;
+      this.vy = this.vy / speed * 1.2;
+    }
+
+    this.x += this.vx * step;
+    this.y += this.vy * step;
+
+    // Bounce from screen edges
+    if (this.x < this.r) {
+      this.x = this.r;
+      this.vx = Math.abs(this.vx);
+    }
+    if (this.x > W - this.r) {
+      this.x = W - this.r;
+      this.vx = -Math.abs(this.vx);
+    }
+    if (this.y < this.r) {
+      this.y = this.r;
+      this.vy = Math.abs(this.vy);
+    }
+    if (this.y > H - this.r) {
+      this.y = H - this.r;
+      this.vy = -Math.abs(this.vy);
+    }
+  }
+
+  draw(time) {
+    const pulse = Math.sin(time * 0.0015 + this.phase) * 0.8;
+    const r = this.r + pulse;
+
+    ctx.save();
+
+    // Soft outer glow
+    const glow = ctx.createRadialGradient(
+      this.x, this.y, r * 0.65,
+      this.x, this.y, r * 1.15
+    );
+
+    glow.addColorStop(0, "rgba(255,255,255,0)");
+    glow.addColorStop(0.8, "rgba(255,255,255,0.025)");
+    glow.addColorStop(1, "rgba(255,255,255,0)");
+
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Transparent interior
+    const fill = ctx.createRadialGradient(
+      this.x - r * 0.35,
+      this.y - r * 0.4,
+      0,
+      this.x,
+      this.y,
+      r
+    );
+
+    fill.addColorStop(0, "rgba(255,255,255,0.055)");
+    fill.addColorStop(1, "rgba(255,255,255,0.008)");
+
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+
+    // Thin membrane
+    ctx.strokeStyle = this.dragged
+      ? "rgba(255,255,255,0.95)"
+      : "rgba(255,255,255,0.5)";
+
+    ctx.lineWidth = this.dragged ? 1.4 : 0.85;
+    ctx.stroke();
+
+    // Small specular highlight
+    ctx.beginPath();
+    ctx.arc(
+      this.x,
+      this.y,
+      r * 0.78,
+      Math.PI * 1.12,
+      Math.PI * 1.46
+    );
+
+    ctx.strokeStyle = "rgba(255,255,255,0.5)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
+// ---------- CREATE BUBBLES ----------
+
+function addBubble(x, y, radius) {
+  if (bubbles.length >= MAX_BUBBLES) return null;
+
+  const bubble = new Bubble(x, y, radius);
+  bubbles.push(bubble);
+
+  updateCounter();
+
+  return bubble;
+}
+
+function resetScene() {
+  bubbles = [];
+  effects = [];
+  draggedBubble = null;
+  pointerDown = null;
+
+  for (let i = 0; i < INITIAL_BUBBLES; i++) {
+    const r = 10 + Math.random() * 25;
+
+    const margin = 50;
+
+    const x = margin + Math.random() * Math.max(1, W - margin * 2);
+    const y = margin + Math.random() * Math.max(1, H - margin * 2);
+
+    addBubble(x, y, r);
+  }
+
+  updateCounter();
+}
+
+function updateCounter() {
+  counter.textContent =
+    "BUBBLES / " +
+    String(bubbles.length).padStart(3, "0");
+}
+
+// ---------- MERGING ----------
+
+function mergeBubbles(a, b) {
+  if (!a.alive || !b.alive) return;
+
+  // Preserve approximate circle area
+  const newRadius = Math.sqrt(a.r * a.r + b.r * b.r);
+
+  const areaA = a.r * a.r;
+  const areaB = b.r * b.r;
+  const totalArea = areaA + areaB;
+
+  const x = (a.x * areaA + b.x * areaB) / totalArea;
+  const y = (a.y * areaA + b.y * areaB) / totalArea;
+
+  a.x = x;
+  a.y = y;
+  a.r = newRadius;
+
+  a.vx = (a.vx * areaA + b.vx * areaB) / totalArea;
+  a.vy = (a.vy * areaA + b.vy * areaB) / totalArea;
+
+  // Clamp merged bubble within canvas
+  a.x = Math.max(a.r, Math.min(W - a.r, a.x));
+  a.y = Math.max(a.r, Math.min(H - a.r, a.y));
+
+  b.alive = false;
+
+  effects.push({
+    x,
+    y,
+    r: newRadius,
+    age: 0,
+    life: 0.6,
+    type: "merge"
+  });
+}
+
+function processCollisions() {
+  // Only one merge per bubble per frame
+  const used = new Set();
+
+  for (let i = 0; i < bubbles.length; i++) {
+    const a = bubbles[i];
+
+    if (!a.alive || used.has(a)) continue;
+
+    for (let j = i + 1; j < bubbles.length; j++) {
+      const b = bubbles[j];
+
+      if (!b.alive || used.has(b)) continue;
+
+      if (a.dragged && b.dragged) continue;
+
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+
+      // Contact threshold
+      if (d < (a.r + b.r) * 0.88) {
+        mergeBubbles(a, b);
+        used.add(a);
+        used.add(b);
+        break;
+      }
+    }
+  }
+
+  bubbles = bubbles.filter(b => b.alive);
+}
+
+// ---------- BURST ----------
+
+function burstBubble(bubble) {
+  bubble.alive = false;
+
+  effects.push({
+    x: bubble.x,
+    y: bubble.y,
+    r: bubble.r,
+    age: 0,
+    life: 0.7,
+    type: "burst"
+  });
+
+  // Split into 3 smaller bubbles
+  const childRadius = bubble.r / Math.sqrt(3);
+
+  if (bubble.r > 13) {
+    for (let i = 0; i < 3; i++) {
+      if (bubbles.length >= MAX_BUBBLES) break;
+
+      const angle = i * Math.PI * 2 / 3;
+
+      const child = addBubble(
+        bubble.x + Math.cos(angle) * bubble.r * 0.5,
+        bubble.y + Math.sin(angle) * bubble.r * 0.5,
+        childRadius
+      );
+
+      if (child) {
+        child.vx = Math.cos(angle) * 1.3;
+        child.vy = Math.sin(angle) * 1.3;
+      }
+    }
+  }
+
+  bubbles = bubbles.filter(b => b.alive);
+  updateCounter();
+}
+
+// ---------- POINTER INPUT ----------
+
+function pointerPosition(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+function findBubble(x, y) {
+  // Prefer the topmost (most recently added) bubble
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    const b = bubbles[i];
+
+    if (Math.hypot(b.x - x, b.y - y) <= b.r) {
+      return b;
+    }
+  }
+
+  return null;
+}
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+
+  const p = pointerPosition(e);
+  const selected = findBubble(p.x, p.y);
+
+  pointer.active = true;
+  pointer.x = p.x;
+  pointer.y = p.y;
+
+  if (e.shiftKey && selected) {
+    burstBubble(selected);
+    return;
+  }
+
+  pointerDown = {
+    x: p.x,
+    y: p.y,
+    moved: false
+  };
+
+  if (selected) {
+    draggedBubble = selected;
+    selected.dragged = true;
+  }
+
+  canvas.setPointerCapture(e.pointerId);
+});
+
+canvas.addEventListener("pointermove", e => {
+  const p = pointerPosition(e);
+
+  pointer.vx = p.x - pointer.x;
+  pointer.vy = p.y - pointer.y;
+
+  pointer.x = p.x;
+  pointer.y = p.y;
+  pointer.active = true;
+
+  if (pointerDown) {
+    const movement = Math.hypot(
+      p.x - pointerDown.x,
+      p.y - pointerDown.y
+    );
+
+    if (movement > 5) {
+      pointerDown.moved = true;
+    }
+  }
+
+  if (draggedBubble) {
+    draggedBubble.x = p.x;
+    draggedBubble.y = p.y;
+    draggedBubble.vx = pointer.vx * 0.08;
+    draggedBubble.vy = pointer.vy * 0.08;
+  }
+});
+
+function releasePointer() {
+  if (draggedBubble) {
+    draggedBubble.dragged = false;
+    draggedBubble = null;
+  } else if (pointerDown && !pointerDown.moved) {
+    addBubble(pointerDown.x, pointerDown.y, 12 + Math.random() * 16);
+  }
+
+  pointerDown = null;
+}
+
+canvas.addEventListener("pointerup", releasePointer);
+canvas.addEventListener("pointercancel", releasePointer);
+canvas.addEventListener("pointerleave", () => {
+  pointer.active = false;
+});
+
+// ---------- EFFECTS ----------
+
+function drawEffects(dt) {
+  effects = effects.filter(effect => {
+    effect.age += dt;
+
+    const t = effect.age / effect.life;
+
+    if (t >= 1) return false;
+
+    const alpha = (1 - t) * 0.5;
+
+    ctx.beginPath();
+
+    ctx.arc(
+      effect.x,
+      effect.y,
+      effect.r * (0.7 + t * 0.7),
+      0,
+      Math.PI * 2
+    );
+
+    ctx.strokeStyle =
+      `rgba(255,255,255,${alpha})`;
+
+    ctx.lineWidth = effect.type === "burst" ? 1.3 : 0.7;
+    ctx.stroke();
+
+    return true;
+  });
+}
+
+// ---------- ANIMATION ----------
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min((time - lastTime) / 1000, 0.033)
+    : 1 / 60;
+
+  lastTime = time;
+
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+
+  for (const bubble of bubbles) {
+    bubble.update(dt, time);
+  }
+
+  processCollisions();
+
+  for (const bubble of bubbles) {
+    bubble.draw(time);
+  }
+
+  drawEffects(dt);
+  updateCounter();
+
+  requestAnimationFrame(animate);
+}
+
+// ---------- RESET / SAVE ----------
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  const link = document.createElement("a");
+
+  link.download =
+    "bubble-trace-" + Date.now() + ".png";
+
+  link.href = canvas.toDataURL("image/png");
+
+  link.click();
+});
+
+// ---------- START ----------
+
+resize();
+resetScene();
+requestAnimationFrame(animate);
+
+</script>
+</body>
+</html>

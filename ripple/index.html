@@ -1,0 +1,632 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RIPPLE — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* HEADER */
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  font-size: 10px;
+  color: #888;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  font-weight: 400;
+  font-size: clamp(25px, 3.5vw, 46px);
+  letter-spacing: 0.09em;
+  margin: 0 0 14px;
+}
+
+.description {
+  color: #999;
+  font-size: 12px;
+  line-height: 1.9;
+  max-width: 440px;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  color: white;
+  border: 1px solid #555;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover, button.active {
+  background: white;
+  color: black;
+}
+
+/* FOOTER */
+
+footer {
+  position: fixed;
+  bottom: 30px;
+  left: 42px;
+  right: 42px;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  color: #777;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  pointer-events: none;
+}
+
+#counter {
+  color: #ccc;
+}
+
+@media(max-width:700px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+    font-size: 9px;
+  }
+
+  .description {
+    font-size: 11px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="rippleCanvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow">
+    </div>
+
+    <h1>RIPPLE</h1>
+
+    <div class="description">
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="pauseBtn">PAUSE</button>
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <span>CLICK + DRAG TO CREATE WAVES</span>
+  <span id="counter"></span>
+</footer>
+
+<script>
+const canvas = document.getElementById("rippleCanvas");
+const ctx = canvas.getContext("2d");
+
+const pauseBtn = document.getElementById("pauseBtn");
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+const counter = document.getElementById("counter");
+
+let W, H, dpr;
+let ripples = [];
+let particles = [];
+
+let paused = false;
+let drawing = false;
+
+let disturbanceCount = 0;
+let simulationTime = 0;
+let lastTime = 0;
+let lastDrawPoint = null;
+
+const SETTINGS = {
+  waveSpeed: 85,
+  waveSpacing: 28,
+  waveCount: 5,
+  lifespan: 8.5,
+  particleSpacing: 28,
+  maxRipples: 100
+};
+
+// --------------------
+// CANVAS
+// --------------------
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  createParticles();
+}
+
+window.addEventListener("resize", resize);
+
+// --------------------
+// BACKGROUND PARTICLES
+// --------------------
+
+function createParticles() {
+  particles = [];
+
+  const spacing = SETTINGS.particleSpacing;
+
+  for (let y = spacing / 2; y < H; y += spacing) {
+    for (let x = spacing / 2; x < W; x += spacing) {
+
+      particles.push({
+        x: x + (Math.random() - 0.5) * 7,
+        y: y + (Math.random() - 0.5) * 7,
+        size: Math.random() * 0.6 + 0.35
+      });
+
+    }
+  }
+}
+
+// --------------------
+// RIPPLE OBJECT
+// --------------------
+
+class Ripple {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+
+    this.age = 0;
+    this.life = SETTINGS.lifespan;
+
+    this.speed = SETTINGS.waveSpeed;
+    this.spacing = SETTINGS.waveSpacing;
+
+    this.strength = 1;
+  }
+
+  update(dt) {
+    this.age += dt;
+  }
+
+  draw() {
+    const fade = Math.max(0, 1 - this.age / this.life);
+
+    const baseRadius = this.age * this.speed;
+
+    for (let i = 0; i < SETTINGS.waveCount; i++) {
+
+      const radius = baseRadius - i * this.spacing;
+
+      if (radius <= 0) continue;
+
+      const localFade = Math.min(1, radius / 22);
+
+      const opacity =
+        fade * localFade * (0.38 - i * 0.055);
+
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, radius, 0, Math.PI * 2);
+
+      ctx.strokeStyle =
+        `rgba(255,255,255,${Math.max(0, opacity)})`;
+
+      ctx.lineWidth = i === 0 ? 1.15 : 0.7;
+      ctx.stroke();
+    }
+
+    // Small glow at the origin
+    if (this.age < 0.8) {
+      const alpha = 1 - this.age / 0.8;
+
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+      ctx.fill();
+    }
+  }
+}
+
+// --------------------
+// CREATE DISTURBANCE
+// --------------------
+
+function addRipple(x, y) {
+  if (paused) return;
+
+  ripples.push(new Ripple(x, y));
+  disturbanceCount++;
+
+  if (ripples.length > SETTINGS.maxRipples) {
+    ripples.shift();
+  }
+
+  counter.textContent =
+    "DISTURBANCES / " +
+    String(disturbanceCount).padStart(3, "0");
+}
+
+// --------------------
+// POINTER INPUT
+// --------------------
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+
+  drawing = true;
+
+  const p = getPointer(e);
+
+  canvas.setPointerCapture(e.pointerId);
+
+  lastDrawPoint = p;
+
+  addRipple(p.x, p.y);
+});
+
+canvas.addEventListener("pointermove", e => {
+  if (!drawing || paused) return;
+
+  const p = getPointer(e);
+
+  if (!lastDrawPoint) {
+    lastDrawPoint = p;
+    return;
+  }
+
+  const dx = p.x - lastDrawPoint.x;
+  const dy = p.y - lastDrawPoint.y;
+
+  const distance = Math.hypot(dx, dy);
+
+  // Create ripples along the mouse path
+  if (distance > 35) {
+
+    const steps = Math.min(
+      20,
+      Math.floor(distance / 35)
+    );
+
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+
+      addRipple(
+        lastDrawPoint.x + dx * t,
+        lastDrawPoint.y + dy * t
+      );
+    }
+
+    lastDrawPoint = p;
+  }
+});
+
+function stopDrawing() {
+  drawing = false;
+  lastDrawPoint = null;
+}
+
+canvas.addEventListener("pointerup", stopDrawing);
+canvas.addEventListener("pointercancel", stopDrawing);
+
+// --------------------
+// PARTICLE MOVEMENT
+// --------------------
+
+function drawParticles() {
+  for (const p of particles) {
+
+    let offsetX = 0;
+    let offsetY = 0;
+
+    for (const ripple of ripples) {
+
+      const dx = p.x - ripple.x;
+      const dy = p.y - ripple.y;
+
+      const distance = Math.hypot(dx, dy);
+
+      if (distance < 1) continue;
+
+      const radius = ripple.age * ripple.speed;
+
+      // Approximate wave displacement
+      const delta = distance - radius;
+
+      if (Math.abs(delta) < 75) {
+
+        const envelope = Math.exp(
+          -(delta * delta) / (2 * 24 * 24)
+        );
+
+        const oscillation = Math.sin(delta * 0.12);
+
+        const fade = Math.max(
+          0,
+          1 - ripple.age / ripple.life
+        );
+
+        const force =
+          envelope * oscillation * fade * 5;
+
+        offsetX += (dx / distance) * force;
+        offsetY += (dy / distance) * force;
+      }
+    }
+
+    // Prevent excessive displacement
+    const displacement = Math.hypot(offsetX, offsetY);
+
+    if (displacement > 14) {
+      offsetX = offsetX / displacement * 14;
+      offsetY = offsetY / displacement * 14;
+    }
+
+    ctx.beginPath();
+
+    ctx.arc(
+      p.x + offsetX,
+      p.y + offsetY,
+      p.size,
+      0,
+      Math.PI * 2
+    );
+
+    const opacity = Math.min(
+      0.8,
+      0.13 + displacement * 0.035
+    );
+
+    ctx.fillStyle =
+      `rgba(255,255,255,${opacity})`;
+
+    ctx.fill();
+  }
+}
+
+// --------------------
+// DRAW OVERLAPPING WAVES
+// --------------------
+
+function drawIntersections() {
+  // Small highlights where expanding wavefronts intersect
+
+  for (let i = 0; i < ripples.length; i++) {
+    for (let j = i + 1; j < ripples.length; j++) {
+
+      const a = ripples[i];
+      const b = ripples[j];
+
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+
+      const d = Math.hypot(dx, dy);
+
+      if (d < 0.001) continue;
+
+      const r1 = a.age * a.speed;
+      const r2 = b.age * b.speed;
+
+      if (
+        d >= r1 + r2 ||
+        d <= Math.abs(r1 - r2)
+      ) {
+        continue;
+      }
+
+      const along =
+        (r1*r1 - r2*r2 + d*d) / (2*d);
+
+      const h2 = r1*r1 - along*along;
+
+      if (h2 <= 0) continue;
+
+      const h = Math.sqrt(h2);
+
+      const mx = a.x + along * dx / d;
+      const my = a.y + along * dy / d;
+
+      const px = -dy / d * h;
+      const py = dx / d * h;
+
+      const fadeA = 1 - a.age / a.life;
+      const fadeB = 1 - b.age / b.life;
+
+      const alpha =
+        Math.max(0, Math.min(fadeA, fadeB)) * 0.65;
+
+      for (const sign of [-1, 1]) {
+
+        const x = mx + sign * px;
+        const y = my + sign * py;
+
+        if (x < 0 || x > W || y < 0 || y > H) continue;
+
+        ctx.beginPath();
+        ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+
+        ctx.fillStyle =
+          `rgba(255,255,255,${alpha})`;
+
+        ctx.fill();
+      }
+    }
+  }
+}
+
+// --------------------
+// ANIMATION
+// --------------------
+
+function renderScene() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+
+  drawParticles();
+
+  for (const ripple of ripples) {
+    ripple.draw();
+  }
+
+  drawIntersections();
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min((time - lastTime) / 1000, 0.04)
+    : 0;
+
+  lastTime = time;
+
+  if (!paused) {
+
+    simulationTime += dt;
+
+    for (const ripple of ripples) {
+      ripple.update(dt);
+    }
+
+    ripples = ripples.filter(
+      ripple => ripple.age < ripple.life
+    );
+  }
+
+  renderScene();
+
+  requestAnimationFrame(animate);
+}
+
+// --------------------
+// PAUSE / RESUME
+// --------------------
+
+pauseBtn.addEventListener("click", () => {
+  paused = !paused;
+
+  pauseBtn.textContent = paused ? "RESUME" : "PAUSE";
+  pauseBtn.classList.toggle("active", paused);
+});
+
+// --------------------
+// RESET
+// --------------------
+
+resetBtn.addEventListener("click", () => {
+  ripples = [];
+  disturbanceCount = 0;
+  simulationTime = 0;
+  paused = false;
+  drawing = false;
+  lastDrawPoint = null;
+
+  pauseBtn.textContent = "PAUSE";
+  pauseBtn.classList.remove("active");
+
+  counter.textContent = "DISTURBANCES / 000";
+});
+
+// --------------------
+// SAVE IMAGE
+// --------------------
+
+saveBtn.addEventListener("click", () => {
+  renderScene();
+
+  const link = document.createElement("a");
+
+  link.download =
+    "ripple-trace-" + Date.now() + ".png";
+
+  link.href = canvas.toDataURL("image/png");
+
+  link.click();
+});
+
+// --------------------
+// START
+// --------------------
+
+resize();
+requestAnimationFrame(animate);
+
+</script>
+</body>
+</html>

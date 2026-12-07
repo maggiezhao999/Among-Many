@@ -1,0 +1,881 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GLASS — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: #ffffff;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* HEADER */
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+
+  padding: 35px 42px;
+
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0 0 14px;
+
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.description {
+  color: #999;
+  font-size: 12px;
+  line-height: 1.9;
+  max-width: 470px;
+}
+
+/* BUTTONS */
+
+.controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  pointer-events: auto;
+}
+
+button {
+  border: 1px solid #555;
+  background: transparent;
+  color: white;
+
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover {
+  background: white;
+  color: #050505;
+}
+
+/* FOOTER */
+
+footer {
+  position: fixed;
+  bottom: 30px;
+  left: 42px;
+  right: 42px;
+
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+
+  z-index: 10;
+  pointer-events: none;
+}
+
+.instruction {
+  color: #777;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+}
+
+.stats {
+  display: flex;
+  gap: 30px;
+  text-align: right;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-label {
+  color: #777;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.stat-value {
+  color: white;
+  font-size: 20px;
+  font-weight: 300;
+}
+
+/* MOBILE */
+
+@media (max-width: 700px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  .description {
+    font-size: 11px;
+  }
+
+  button {
+    font-size: 9px;
+    padding: 10px;
+  }
+
+  .stats {
+    gap: 12px;
+  }
+
+  .stat-value {
+    font-size: 16px;
+  }
+
+  .instruction {
+    max-width: 130px;
+    line-height: 1.8;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="glassCanvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow">
+
+    </div>
+
+    <h1>GLASS </h1>
+
+
+  </div>
+
+  <div class="controls">
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <div class="instruction">
+    CLICK TO SHATTER THE SURFACE
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-label">IMPACTS</span>
+      <span class="stat-value" id="impactCount">0</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">FRACTURES</span>
+      <span class="stat-value" id="crackCount">0</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+
+// =====================================
+// SETUP
+// =====================================
+
+const canvas = document.getElementById("glassCanvas");
+const ctx = canvas.getContext("2d");
+
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+
+const impactCountEl =
+  document.getElementById("impactCount");
+
+const crackCountEl =
+  document.getElementById("crackCount");
+
+let W, H, dpr;
+let impactCount = 0;
+let lastTime = 0;
+
+const fracturePaths = [];
+const impactMarks = [];
+const dustBursts = [];
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+window.addEventListener("resize", resize);
+resize();
+
+// =====================================
+// UTILITIES
+// =====================================
+
+function rand(min, max) {
+  return Math.random() * (max - min) + min;
+}
+
+function distance(x1, y1, x2, y2) {
+  return Math.hypot(x2 - x1, y2 - y1);
+}
+
+function polylineLength(points) {
+  let total = 0;
+
+  for (let i = 1; i < points.length; i++) {
+    total += distance(
+      points[i - 1].x,
+      points[i - 1].y,
+      points[i].x,
+      points[i].y
+    );
+  }
+
+  return total;
+}
+
+// =====================================
+// FRACTURE PATH
+// =====================================
+
+class FracturePath {
+  constructor(points, options = {}) {
+    this.points = points;
+
+    this.totalLength = polylineLength(points);
+    this.reveal = 0;
+
+    this.speed = options.speed || rand(180, 300);
+    this.opacity = options.opacity ?? 0.85;
+    this.lineWidth = options.lineWidth ?? 1;
+
+    // Generate tiny fracture marks once
+    this.ticks = [];
+
+    for (let i = 2; i < points.length; i += 3) {
+      const a = points[i - 1];
+      const b = points[i];
+
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+
+      const angle =
+        Math.atan2(b.y - a.y, b.x - a.x) +
+        Math.PI / 2;
+
+      const length = rand(2, 5);
+
+      this.ticks.push({
+        x1: mx,
+        y1: my,
+        x2: mx + Math.cos(angle) * length,
+        y2: my + Math.sin(angle) * length,
+        revealAt: polylineLength(points.slice(0, i))
+      });
+    }
+  }
+
+  update(dt) {
+    this.reveal += this.speed * dt;
+
+    if (this.reveal > this.totalLength) {
+      this.reveal = this.totalLength;
+    }
+  }
+
+  draw() {
+    if (this.points.length < 2) return;
+    if (this.reveal <= 0) return;
+
+    let remaining = this.reveal;
+
+    ctx.beginPath();
+    ctx.moveTo(this.points[0].x, this.points[0].y);
+
+    for (let i = 1; i < this.points.length; i++) {
+      const a = this.points[i - 1];
+      const b = this.points[i];
+
+      const segmentLength = distance(
+        a.x, a.y, b.x, b.y
+      );
+
+      if (remaining >= segmentLength) {
+        ctx.lineTo(b.x, b.y);
+        remaining -= segmentLength;
+      } else {
+        const t = remaining / segmentLength;
+
+        ctx.lineTo(
+          a.x + (b.x - a.x) * t,
+          a.y + (b.y - a.y) * t
+        );
+
+        break;
+      }
+    }
+
+    // Clean white fracture line
+    ctx.strokeStyle =
+      `rgba(255,255,255,${this.opacity})`;
+
+    ctx.lineWidth = this.lineWidth;
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "miter";
+    ctx.stroke();
+
+    // Small secondary fracture marks
+    for (const tick of this.ticks) {
+      if (this.reveal < tick.revealAt) continue;
+
+      ctx.beginPath();
+      ctx.moveTo(tick.x1, tick.y1);
+      ctx.lineTo(tick.x2, tick.y2);
+
+      ctx.strokeStyle =
+        "rgba(255,255,255,0.12)";
+
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+    }
+  }
+}
+
+// =====================================
+// RADIAL CRACKS
+// =====================================
+
+function createRadialCrack(x, y, angle, length) {
+  const points = [{ x, y }];
+
+  let currentX = x;
+  let currentY = y;
+  let currentAngle = angle;
+  let traveled = 0;
+
+  while (traveled < length) {
+    const step = rand(12, 24);
+
+    // Small angular changes for sharp cracks
+    currentAngle += rand(-0.08, 0.08);
+
+    currentX += Math.cos(currentAngle) * step;
+    currentY += Math.sin(currentAngle) * step;
+
+    points.push({
+      x: currentX,
+      y: currentY
+    });
+
+    traveled += step;
+
+    if (
+      currentX < -20 ||
+      currentX > W + 20 ||
+      currentY < -20 ||
+      currentY > H + 20
+    ) {
+      break;
+    }
+  }
+
+  return points;
+}
+
+// =====================================
+// SHORT SECONDARY CRACKS
+// =====================================
+
+function createBranchFromSegment(a, b, sign = 1) {
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2;
+
+  const baseAngle = Math.atan2(
+    b.y - a.y,
+    b.x - a.x
+  );
+
+  let currentAngle =
+    baseAngle + sign * rand(0.45, 1.0);
+
+  const targetLength = rand(25, 70);
+
+  const points = [{ x: mx, y: my }];
+
+  let x = mx;
+  let y = my;
+  let traveled = 0;
+
+  while (traveled < targetLength) {
+    const step = rand(8, 14);
+
+    currentAngle += rand(-0.05, 0.05);
+
+    x += Math.cos(currentAngle) * step;
+    y += Math.sin(currentAngle) * step;
+
+    points.push({ x, y });
+
+    traveled += step;
+
+    if (
+      x < -20 || x > W + 20 ||
+      y < -20 || y > H + 20
+    ) {
+      break;
+    }
+  }
+
+  return points;
+}
+
+// =====================================
+// CIRCULAR FRACTURES
+// =====================================
+
+function createRingCrack(
+  cx,
+  cy,
+  radius,
+  startAngle,
+  endAngle
+) {
+  const points = [];
+
+  const steps = Math.floor(rand(14, 22));
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+
+    const angle =
+      startAngle + (endAngle - startAngle) * t;
+
+    // Irregular radius for shattered glass
+    const r = radius + rand(-6, 6);
+
+    points.push({
+      x: cx + Math.cos(angle) * r,
+      y: cy + Math.sin(angle) * r
+    });
+  }
+
+  return points;
+}
+
+// =====================================
+// ADD FRACTURE
+// =====================================
+
+function addPath(points, options = {}) {
+  fracturePaths.push(
+    new FracturePath(points, options)
+  );
+
+  crackCountEl.textContent =
+    fracturePaths.length;
+}
+
+// =====================================
+// CREATE IMPACT
+// =====================================
+
+function createImpact(x, y) {
+  impactCount++;
+
+  impactCountEl.textContent = impactCount;
+
+  impactMarks.push({
+    x,
+    y,
+    age: 0,
+    life: 0.8
+  });
+
+  dustBursts.push({
+    x,
+    y,
+    age: 0,
+    life: 0.6,
+
+    particles: Array.from(
+      { length: 18 },
+      () => ({
+        angle: rand(0, Math.PI * 2),
+        speed: rand(15, 55),
+        size: rand(0.8, 2.2)
+      })
+    )
+  });
+
+  // Main radial fractures
+
+  const rayCount = Math.floor(rand(9, 14));
+
+  for (let i = 0; i < rayCount; i++) {
+    const angle =
+      (Math.PI * 2 / rayCount) * i +
+      rand(-0.12, 0.12);
+
+    const length = rand(120, 330);
+
+    const points = createRadialCrack(
+      x, y, angle, length
+    );
+
+    addPath(points, {
+      lineWidth: rand(0.9, 1.35),
+      opacity: rand(0.72, 0.9)
+    });
+
+    // Short sharp branches
+
+    const branchCount =
+      Math.random() < 0.85
+        ? Math.floor(rand(1, 3))
+        : 0;
+
+    for (let b = 0; b < branchCount; b++) {
+      const index = Math.floor(
+        rand(
+          2,
+          Math.max(3, points.length - 1)
+        )
+      );
+
+      if (
+        !points[index - 1] ||
+        !points[index]
+      ) {
+        continue;
+      }
+
+      const sign =
+        Math.random() < 0.5 ? -1 : 1;
+
+      const branch = createBranchFromSegment(
+        points[index - 1],
+        points[index],
+        sign
+      );
+
+      addPath(branch, {
+        lineWidth: rand(0.45, 0.8),
+        opacity: rand(0.3, 0.48)
+      });
+    }
+  }
+
+  // Irregular circular fractures
+
+  const ringCount = Math.floor(rand(1, 4));
+
+  for (let r = 0; r < ringCount; r++) {
+    const radius = rand(
+      24 + r * 22,
+      55 + r * 35
+    );
+
+    const start = rand(
+      0,
+      Math.PI * 2
+    );
+
+    const arcSpan = rand(
+      Math.PI * 0.45,
+      Math.PI * 1.15
+    );
+
+    const ring = createRingCrack(
+      x,
+      y,
+      radius,
+      start,
+      start + arcSpan
+    );
+
+    addPath(ring, {
+      lineWidth: rand(0.55, 0.95),
+      opacity: rand(0.4, 0.6)
+    });
+  }
+}
+
+// =====================================
+// BACKGROUND
+// =====================================
+
+function drawBackground() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+}
+
+// =====================================
+// IMPACT MARKS
+// =====================================
+
+function drawImpactMarks(dt) {
+  for (
+    let i = impactMarks.length - 1;
+    i >= 0;
+    i--
+  ) {
+    const mark = impactMarks[i];
+
+    mark.age += dt;
+
+    const t = mark.age / mark.life;
+
+    if (t >= 1) {
+      impactMarks.splice(i, 1);
+      continue;
+    }
+
+    const alpha = 1 - t;
+
+    // Impact center
+
+    ctx.beginPath();
+    ctx.arc(
+      mark.x,
+      mark.y,
+      2 + t * 2.5,
+      0,
+      Math.PI * 2
+    );
+
+    ctx.fillStyle =
+      `rgba(255,255,255,${0.8 * alpha})`;
+
+    ctx.fill();
+
+    // Short impact scratches
+
+    for (let k = 0; k < 8; k++) {
+      const angle =
+        (Math.PI * 2 / 8) * k +
+        k * 0.09;
+
+      const r1 = 4;
+      const r2 = 10 + t * 8;
+
+      ctx.beginPath();
+
+      ctx.moveTo(
+        mark.x + Math.cos(angle) * r1,
+        mark.y + Math.sin(angle) * r1
+      );
+
+      ctx.lineTo(
+        mark.x + Math.cos(angle) * r2,
+        mark.y + Math.sin(angle) * r2
+      );
+
+      ctx.strokeStyle =
+        `rgba(255,255,255,${0.14 * alpha})`;
+
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
+  }
+}
+
+function drawDust(dt) {
+  for (
+    let i = dustBursts.length - 1;
+    i >= 0;
+    i--
+  ) {
+    const burst = dustBursts[i];
+
+    burst.age += dt;
+
+    const t = burst.age / burst.life;
+
+    if (t >= 1) {
+      dustBursts.splice(i, 1);
+      continue;
+    }
+
+    const alpha = 1 - t;
+
+    for (const p of burst.particles) {
+      const d = p.speed * t;
+
+      const x =
+        burst.x + Math.cos(p.angle) * d;
+
+      const y =
+        burst.y + Math.sin(p.angle) * d;
+
+      ctx.beginPath();
+
+      ctx.arc(
+        x,
+        y,
+        p.size * (1 - t * 0.4),
+        0,
+        Math.PI * 2
+      );
+
+      ctx.fillStyle =
+        `rgba(255,255,255,${0.16 * alpha})`;
+
+      ctx.fill();
+    }
+  }
+}
+
+// =====================================
+// UPDATE & RENDER
+// =====================================
+
+function update(dt) {
+  fracturePaths.forEach(path => {
+    path.update(dt);
+  });
+}
+
+function render(dt = 0) {
+  drawBackground();
+
+  for (const path of fracturePaths) {
+    path.draw();
+  }
+
+  drawImpactMarks(dt);
+  drawDust(dt);
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min(
+        (time - lastTime) / 1000,
+        0.033
+      )
+    : 1 / 60;
+
+  lastTime = time;
+
+  update(dt);
+  render(dt);
+
+  requestAnimationFrame(animate);
+}
+
+function getPointerPos(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+canvas.addEventListener("pointerdown", e => {
+  if (
+    e.pointerType === "mouse" &&
+    e.button !== 0
+  ) {
+    return;
+  }
+
+  const p = getPointerPos(e);
+
+  createImpact(p.x, p.y);
+});
+
+// =====================================
+// RESET
+// =====================================
+
+resetBtn.addEventListener("click", () => {
+  fracturePaths.length = 0;
+  impactMarks.length = 0;
+  dustBursts.length = 0;
+
+  impactCount = 0;
+
+  impactCountEl.textContent = "0";
+  crackCountEl.textContent = "0";
+});
+
+saveBtn.addEventListener("click", () => {
+
+  render(0);
+
+  const link = document.createElement("a");
+
+  link.download =
+    "glass-fracture-" +
+    Date.now() +
+    ".png";
+
+  link.href = canvas.toDataURL("image/png");
+
+  link.click();
+});
+
+requestAnimationFrame(animate);
+
+</script>
+</body>
+</html>

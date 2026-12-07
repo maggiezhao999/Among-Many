@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MOTH — Archive of Influence</title>
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  border: 1px solid #555;
+  color: white;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover {
+  background: white;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 28px;
+  left: 42px;
+  right: 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.instruction {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  line-height: 1.8;
+}
+
+.stats {
+  display: flex;
+  gap: 28px;
+  text-align: right;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-label {
+  color: #777;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.stat-value {
+  font-size: 20px;
+  font-weight: 300;
+}
+
+@media (max-width: 760px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  h1 {
+    font-size: 25px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .stats {
+    gap: 12px;
+  }
+
+  .stat-value {
+    font-size: 16px;
+  }
+
+  .instruction {
+    max-width: 150px;
+  }
+}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow"></div>
+    <h1>MOTH</h1>
+  </div>
+
+  <div class="controls">
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <div class="instruction">
+    MOVE TO GUIDE THE LIGHT<br>
+    CLICK TO PLACE LIGHT SOURCES
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-label">MOTHS</span>
+      <span class="stat-value" id="countValue">0</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">LIGHTS</span>
+      <span class="stat-value" id="lightValue">0</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">ATTRACTION</span>
+      <span class="stat-value" id="attractionValue">0%</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+
+const countValue = document.getElementById("countValue");
+const lightValue = document.getElementById("lightValue");
+const attractionValue = document.getElementById("attractionValue");
+
+const TAU = Math.PI * 2;
+const COUNT = 42;
+const MAX_FIXED_LIGHTS = 4;
+
+let W, H, dpr;
+let moths = [];
+let fixedLights = [];
+let lastTime = 0;
+let elapsed = 0;
+let averageAttraction = 0;
+
+const mouse = {
+  x: 0,
+  y: 0,
+  active: false
+};
+
+function rand(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function limit(x, y, max) {
+  const m = Math.hypot(x, y);
+  if (m > max && m > 0) {
+    return {
+      x: x / m * max,
+      y: y / m * max
+    };
+  }
+  return { x, y };
+}
+
+class Moth {
+  constructor() {
+    this.x = rand(W * 0.12, W * 0.88);
+    this.y = rand(H * 0.15, H * 0.85);
+
+    this.vx = rand(-0.6, 0.6);
+    this.vy = rand(-0.6, 0.6);
+
+    this.size = rand(5.5, 10.5);
+    this.phase = rand(0, TAU);
+    this.angle = rand(0, TAU);
+    this.spin = rand(-0.015, 0.015);
+    this.opacity = rand(0.45, 0.92);
+    this.orbitBias = rand(0.6, 1.4);
+    this.trail = [];
+    this.trailTimer = 0;
+    this.attraction = 0;
+  }
+
+  update(dt, time, allMoths, lights) {
+    const step = Math.min(dt * 60, 2);
+
+    let nearest = null;
+    let nearestDistance = Infinity;
+
+    for (const light of lights) {
+      const dx = light.x - this.x;
+      const dy = light.y - this.y;
+      const d = Math.hypot(dx, dy);
+
+      if (d < nearestDistance) {
+        nearestDistance = d;
+        nearest = light;
+      }
+    }
+
+    let ax = 0;
+    let ay = 0;
+
+    let separationX = 0;
+    let separationY = 0;
+    let alignX = 0;
+    let alignY = 0;
+    let cohesionX = 0;
+    let cohesionY = 0;
+    let neighbors = 0;
+    let close = 0;
+
+    for (const other of allMoths) {
+      if (other === this) continue;
+
+      const dx = other.x - this.x;
+      const dy = other.y - this.y;
+      const d = Math.hypot(dx, dy);
+
+      if (d > 0 && d < 70) {
+        alignX += other.vx;
+        alignY += other.vy;
+        cohesionX += other.x;
+        cohesionY += other.y;
+        neighbors++;
+      }
+
+      if (d > 0 && d < 22) {
+        separationX -= dx / (d * d);
+        separationY -= dy / (d * d);
+        close++;
+      }
+    }
+
+    if (neighbors > 0) {
+      ax += (alignX / neighbors - this.vx) * 0.018;
+      ay += (alignY / neighbors - this.vy) * 0.018;
+
+      ax += ((cohesionX / neighbors) - this.x) * 0.00055;
+      ay += ((cohesionY / neighbors) - this.y) * 0.00055;
+    }
+
+    if (close > 0) {
+      ax += separationX * 0.22;
+      ay += separationY * 0.22;
+    }
+
+    if (nearest) {
+      const dx = nearest.x - this.x;
+      const dy = nearest.y - this.y;
+      const d = Math.max(nearestDistance, 1);
+
+      const pull = Math.max(0, 1 - d / nearest.radius);
+      this.attraction = pull;
+
+      ax += (dx / d) * (0.018 + pull * 0.07);
+
+      ay += (dy / d) * (0.018 + pull * 0.07);
+
+      const tangentX = -dy / d;
+      const tangentY = dx / d;
+
+      ax += tangentX * pull * 0.022 * this.orbitBias;
+      ay += tangentY * pull * 0.022 * this.orbitBias;
+
+      if (d < nearest.radius * 0.48) {
+        ax -= (dx / d) * 0.03;
+        ay -= (dy / d) * 0.03;
+      }
+    } else {
+      this.attraction = 0;
+    }
+
+    ax += Math.sin(time * 0.0018 + this.phase) * 0.005;
+    ay += Math.cos(time * 0.0013 + this.phase * 2) * 0.005;
+
+    const margin = 80;
+
+    if (this.x < margin) ax += (margin - this.x) * 0.0018;
+    if (this.x > W - margin) ax -= (this.x - (W - margin)) * 0.0018;
+    if (this.y < margin) ay += (margin - this.y) * 0.0018;
+    if (this.y > H - margin) ay -= (this.y - (H - margin)) * 0.0018;
+
+    this.vx += ax * step;
+    this.vy += ay * step;
+
+    this.vx *= Math.pow(0.992, step);
+    this.vy *= Math.pow(0.992, step);
+
+    const v = limit(this.vx, this.vy, 2.4);
+    this.vx = v.x;
+    this.vy = v.y;
+
+    this.x += this.vx * step;
+    this.y += this.vy * step;
+
+    this.angle = Math.atan2(this.vy, this.vx);
+    this.phase += 0.06 * step;
+    this.angle += this.spin * step;
+
+    this.trailTimer += dt;
+
+    if (this.trailTimer > 0.05) {
+      this.trailTimer = 0;
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > 28) {
+        this.trail.shift();
+      }
+    }
+  }
+
+  drawTrail() {
+    if (this.trail.length < 2) return;
+
+    ctx.beginPath();
+    ctx.moveTo(this.trail[0].x, this.trail[0].y);
+
+    for (let i = 1; i < this.trail.length; i++) {
+      ctx.lineTo(this.trail[i].x, this.trail[i].y);
+    }
+
+    ctx.strokeStyle = "rgba(255,255,255,0.05)";
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+
+  draw(time) {
+    const flap = Math.sin(time * 0.018 + this.phase * 10) * this.size * 0.32;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle);
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-this.size * 0.15, -this.size * 0.55, -this.size * 0.9, -this.size * 0.2 - flap);
+    ctx.quadraticCurveTo(-this.size * 0.25, -this.size * 0.08, 0, 0);
+
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-this.size * 0.15, this.size * 0.55, -this.size * 0.9, this.size * 0.2 + flap);
+    ctx.quadraticCurveTo(-this.size * 0.25, this.size * 0.08, 0, 0);
+
+    ctx.moveTo(0, 0);
+    ctx.lineTo(this.size * 0.8, 0);
+
+    ctx.strokeStyle = `rgba(255,255,255,${this.opacity})`;
+    ctx.lineWidth = 0.9;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(this.size * 0.85, 0, 0.9, 0, TAU);
+    ctx.fillStyle = "white";
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
+function getLights() {
+  const lights = [];
+
+  if (mouse.active) {
+    lights.push({
+      x: mouse.x,
+      y: mouse.y,
+      radius: 220,
+      moving: true
+    });
+  }
+
+  for (const light of fixedLights) {
+    lights.push({
+      x: light.x,
+      y: light.y,
+      radius: 240,
+      moving: false
+    });
+  }
+
+  return lights;
+}
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+function resetScene() {
+  moths = [];
+  fixedLights = [];
+  elapsed = 0;
+  lastTime = 0;
+  averageAttraction = 0;
+
+  mouse.active = false;
+  mouse.x = W * 0.5;
+  mouse.y = H * 0.5;
+
+  for (let i = 0; i < COUNT; i++) {
+    moths.push(new Moth());
+  }
+
+  countValue.textContent = COUNT;
+  lightValue.textContent = "0";
+  attractionValue.textContent = "0%";
+}
+
+function updateStats() {
+  const total = moths.reduce((sum, moth) => sum + moth.attraction, 0);
+  averageAttraction = moths.length ? total / moths.length : 0;
+
+  countValue.textContent = String(moths.length);
+  lightValue.textContent = String(fixedLights.length + (mouse.active ? 1 : 0));
+  attractionValue.textContent = Math.round(averageAttraction * 100) + "%";
+}
+
+function update(dt, time) {
+  const lights = getLights();
+
+  for (const moth of moths) {
+    moth.update(dt, time, moths, lights);
+  }
+
+  updateStats();
+}
+
+function drawBackground() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < 34; i++) {
+    const x = (i * 87.7 + elapsed * 7) % W;
+    const y = (i * 53.4 + elapsed * 11) % H;
+    const a = 0.012 + (i % 4) * 0.006;
+
+    ctx.beginPath();
+    ctx.arc(x, y, 1 + (i % 3) * 0.4, 0, TAU);
+    ctx.fillStyle = `rgba(255,255,255,${a})`;
+    ctx.fill();
+  }
+}
+
+function drawLights() {
+  const lights = getLights();
+
+  for (const light of lights) {
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.arc(light.x, light.y, 18 + i * 24, 0, TAU);
+      ctx.strokeStyle = `rgba(255,255,255,${0.12 - i * 0.03})`;
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.arc(light.x, light.y, 4.5, 0, TAU);
+    ctx.fillStyle = "white";
+    ctx.fill();
+  }
+}
+
+function render(time) {
+  drawBackground();
+
+  for (const moth of moths) {
+    moth.drawTrail();
+  }
+
+  drawLights();
+
+  for (const moth of moths) {
+    moth.draw(time);
+  }
+}
+
+function animate(time) {
+  const dt = lastTime ? Math.min((time - lastTime) / 1000, 0.033) : 1 / 60;
+
+  lastTime = time;
+  elapsed += dt;
+
+  update(dt, time);
+  render(time);
+
+  requestAnimationFrame(animate);
+}
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+canvas.addEventListener("pointermove", e => {
+  const p = getPointer(e);
+  mouse.x = p.x;
+  mouse.y = p.y;
+  mouse.active = true;
+});
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+
+  const p = getPointer(e);
+  mouse.x = p.x;
+  mouse.y = p.y;
+  mouse.active = true;
+
+  fixedLights.push({
+    x: p.x,
+    y: p.y
+  });
+
+  if (fixedLights.length > MAX_FIXED_LIGHTS) {
+    fixedLights.shift();
+  }
+});
+
+canvas.addEventListener("pointerleave", () => {
+  mouse.active = false;
+});
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  render(performance.now());
+
+  const link = document.createElement("a");
+  link.download = "moth-attraction-" + Date.now() + ".png";
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>

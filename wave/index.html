@@ -1,0 +1,562 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WAVE — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  border: 1px solid #555;
+  color: white;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.3px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover,
+button.active {
+  background: white;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 28px;
+  left: 42px;
+  right: 42px;
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: flex-end;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.instruction,
+.counter {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  line-height: 1.8;
+}
+
+@media (max-width: 750px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  h1 {
+    font-size: 25px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .instruction {
+    max-width: 160px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="canvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow">
+     
+    </div>
+    <h1>WAVE </h1>
+  </div>
+
+  <div class="controls">
+    <button id="modeBtn" class="active">
+      COHERENT
+    </button>
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <span class="instruction">
+    DRAG A SOURCE / CLICK TO ADD
+  </span>
+  <span class="counter" id="counter">
+    WAVE SOURCES / 02
+  </span>
+</footer>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const modeBtn = document.getElementById("modeBtn");
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+const counter = document.getElementById("counter");
+
+const fieldCanvas = document.createElement("canvas");
+const fieldCtx = fieldCanvas.getContext("2d", {
+  willReadFrequently: true
+});
+
+const TAU = Math.PI * 2;
+
+let W, H, dpr;
+let fieldW, fieldH;
+let imageData;
+
+let sources = [];
+let dragging = null;
+let pointerDown = null;
+let coherent = true;
+
+let elapsed = 0;
+let lastTime = 0;
+
+const SETTINGS = {
+  maxSources: 5,
+  wavelength: 38,
+  frequency: 1.2,
+  resolution: 3,
+  sourceRadius: 8
+};
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const scale = Math.max(
+    SETTINGS.resolution,
+    W / 520,
+    H / 350
+  );
+
+  fieldW = Math.ceil(W / scale);
+  fieldH = Math.ceil(H / scale);
+
+  fieldCanvas.width = fieldW;
+  fieldCanvas.height = fieldH;
+
+  imageData = fieldCtx.createImageData(fieldW, fieldH);
+
+  resetScene();
+}
+
+function createSource(x, y) {
+  const index = sources.length;
+
+  sources.push({
+    x,
+    y,
+    phase: 0,
+    frequency: SETTINGS.frequency *
+      (1 + index * 0.095),
+    strength: 1
+  });
+
+  counter.textContent =
+    "WAVE SOURCES / " +
+    String(sources.length).padStart(2, "0");
+}
+
+function resetScene() {
+  sources = [];
+  dragging = null;
+  pointerDown = null;
+  elapsed = 0;
+  lastTime = 0;
+
+  createSource(W * 0.40, H * 0.52);
+  createSource(W * 0.60, H * 0.52);
+}
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+function findSource(x, y) {
+  let nearest = null;
+  let minDistance = 23;
+
+  for (const source of sources) {
+    const distance = Math.hypot(
+      source.x - x,
+      source.y - y
+    );
+
+    if (distance < minDistance) {
+      nearest = source;
+      minDistance = distance;
+    }
+  }
+
+  return nearest;
+}
+
+function drawWaveField() {
+  const data = imageData.data;
+
+  const sx = W / fieldW;
+  const sy = H / fieldH;
+
+  const k = TAU / SETTINGS.wavelength;
+
+  const baseOmega =
+    TAU * SETTINGS.frequency;
+
+  const normalization =
+    1 / Math.max(1, sources.length);
+
+  let pixelIndex = 0;
+
+  for (let py = 0; py < fieldH; py++) {
+    const y = (py + 0.5) * sy;
+
+    for (let px = 0; px < fieldW; px++) {
+      const x = (px + 0.5) * sx;
+
+      let wave = 0;
+
+      for (const source of sources) {
+        const dx = x - source.x;
+        const dy = y - source.y;
+
+        const distance = Math.sqrt(
+          dx * dx + dy * dy
+        );
+
+        const omega = coherent
+          ? baseOmega
+          : TAU * source.frequency;
+
+        const phase =
+          k * distance -
+          omega * elapsed +
+          source.phase;
+
+        const attenuation =
+          1 / (1 + distance * 0.0012);
+
+        wave +=
+          Math.sin(phase) *
+          attenuation *
+          source.strength;
+      }
+
+      const amplitude =
+        Math.abs(wave * normalization);
+
+      const brightness = Math.pow(
+        clamp(amplitude, 0, 1),
+        2.2
+      );
+
+      const value = Math.round(
+        5 + brightness * 245
+      );
+
+      data[pixelIndex++] = value;
+      data[pixelIndex++] = value;
+      data[pixelIndex++] = value;
+      data[pixelIndex++] = 255;
+    }
+  }
+
+  fieldCtx.putImageData(imageData, 0, 0);
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.drawImage(
+    fieldCanvas,
+    0, 0,
+    W, H
+  );
+}
+
+function drawSources() {
+  for (let i = 0; i < sources.length; i++) {
+    const source = sources[i];
+
+    const pulse =
+      0.5 + 0.5 * Math.sin(
+        elapsed * TAU * (
+          coherent
+            ? SETTINGS.frequency
+            : source.frequency
+        )
+      );
+
+    ctx.beginPath();
+    ctx.arc(
+      source.x,
+      source.y,
+      SETTINGS.sourceRadius,
+      0,
+      TAU
+    );
+
+    ctx.fillStyle = "#050505";
+    ctx.fill();
+
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(
+      source.x,
+      source.y,
+      2.5 + pulse * 1.5,
+      0,
+      TAU
+    );
+
+    ctx.fillStyle = "white";
+    ctx.fill();
+
+    if (source === dragging) {
+      ctx.beginPath();
+      ctx.arc(
+        source.x,
+        source.y,
+        17,
+        0,
+        TAU
+      );
+
+      ctx.strokeStyle =
+        "rgba(255,255,255,0.6)";
+      ctx.lineWidth = 0.7;
+      ctx.setLineDash([3, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+}
+
+function render() {
+  drawWaveField();
+  drawSources();
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min(
+        (time - lastTime) / 1000,
+        0.033
+      )
+    : 1 / 60;
+
+  lastTime = time;
+  elapsed += dt;
+
+  render();
+
+  requestAnimationFrame(animate);
+}
+
+canvas.addEventListener("pointerdown", e => {
+  if (
+    e.pointerType === "mouse" &&
+    e.button !== 0
+  ) {
+    return;
+  }
+
+  const p = getPointer(e);
+  const found = findSource(p.x, p.y);
+
+  pointerDown = {
+    x: p.x,
+    y: p.y,
+    moved: false
+  };
+
+  if (found) {
+    dragging = found;
+  }
+
+  canvas.setPointerCapture(e.pointerId);
+});
+
+canvas.addEventListener("pointermove", e => {
+  if (!pointerDown) return;
+
+  const p = getPointer(e);
+
+  const distance = Math.hypot(
+    p.x - pointerDown.x,
+    p.y - pointerDown.y
+  );
+
+  if (distance > 5) {
+    pointerDown.moved = true;
+  }
+
+  if (dragging) {
+    dragging.x = clamp(
+      p.x,
+      15,
+      W - 15
+    );
+
+    dragging.y = clamp(
+      p.y,
+      15,
+      H - 15
+    );
+  }
+});
+
+function releasePointer(e) {
+  if (!pointerDown) return;
+
+  if (
+    !dragging &&
+    !pointerDown.moved &&
+    sources.length < SETTINGS.maxSources
+  ) {
+    const p = getPointer(e);
+    createSource(p.x, p.y);
+  }
+
+  dragging = null;
+  pointerDown = null;
+}
+
+canvas.addEventListener("pointerup", releasePointer);
+
+canvas.addEventListener("pointercancel", () => {
+  dragging = null;
+  pointerDown = null;
+});
+
+modeBtn.addEventListener("click", () => {
+  coherent = !coherent;
+
+  modeBtn.textContent = coherent
+    ? "COHERENT"
+    : "INDEPENDENT";
+
+  modeBtn.classList.toggle("active", coherent);
+});
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  render();
+
+  const link = document.createElement("a");
+
+  link.download =
+    "wave-interference-" +
+    Date.now() +
+    ".png";
+
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>

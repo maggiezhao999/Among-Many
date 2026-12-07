@@ -1,0 +1,713 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PENDULUM — Archive of Influence</title>
+
+<style>
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  border: 1px solid #555;
+  color: white;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.3px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover, button.active {
+  background: white;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 28px;
+  left: 42px;
+  right: 42px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.instruction {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  line-height: 1.8;
+}
+
+.stats {
+  display: flex;
+  gap: 30px;
+  text-align: right;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-label {
+  color: #777;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.stat-value {
+  font-size: 20px;
+  font-weight: 300;
+}
+
+@media (max-width: 750px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  h1 { font-size: 25px; }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .stats { gap: 13px; }
+  .stat-value { font-size: 16px; }
+  .instruction { max-width: 140px; }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="canvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow"></div>
+    <h1>RESONANCE</h1>
+  </div>
+
+  <div class="controls">
+    <button id="couplingBtn" class="active">
+      COUPLING ON
+    </button>
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <div class="instruction">
+    CLICK TO DISTURB<br>
+    DRAG TO CHANGE THE RHYTHM
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-label">PENDULUMS</span>
+      <span class="stat-value" id="countValue">12</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">SYNCHRONIZATION</span>
+      <span class="stat-value" id="syncValue">0%</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">BEATS</span>
+      <span class="stat-value" id="beatValue">0</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const couplingBtn = document.getElementById("couplingBtn");
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+
+const syncValue = document.getElementById("syncValue");
+const beatValue = document.getElementById("beatValue");
+const countValue = document.getElementById("countValue");
+
+const TAU = Math.PI * 2;
+const COUNT = 12;
+
+let W, H, dpr;
+let pendulums = [];
+let coupling = true;
+let selected = null;
+let pointerDown = null;
+let beatCount = 0;
+let lastTime = 0;
+let platformX = 0;
+let platformTarget = 0;
+let pulses = [];
+
+const SETTINGS = {
+  amplitude: 0.47,
+  couplingStrength: 1.75,
+  platformMotion: 3.5,
+  trailLength: 100
+};
+
+function rand(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+function resetScene() {
+  pendulums = [];
+  pulses = [];
+
+  beatCount = 0;
+  platformX = 0;
+  platformTarget = 0;
+  selected = null;
+  pointerDown = null;
+  lastTime = 0;
+
+  const availableWidth = Math.min(W - 55, 1100);
+  const spacing = availableWidth / COUNT;
+  const startX = W / 2 - availableWidth / 2 + spacing / 2;
+
+  const pivotY = clamp(H * 0.35, 145, H * 0.49);
+  const length = clamp(H * 0.26, 70, 190);
+
+  for (let i = 0; i < COUNT; i++) {
+    const bpm = rand(49, 62);
+    const phase = rand(0, TAU);
+
+    pendulums.push({
+      x: startX + i * spacing,
+      y: pivotY,
+      length,
+      phase,
+      frequency: TAU * bpm / 60,
+      angle: 0,
+      speed: 0,
+      pulse: 0,
+      dragging: false,
+      history: [],
+      previousSin: Math.sin(phase),
+      lastPosition: null
+    });
+  }
+
+  updateStats();
+}
+
+function getBob(p) {
+  const angle = p.angle;
+  const x = p.x + platformX;
+
+  return {
+    x: x + Math.sin(angle) * p.length,
+    y: p.y + Math.cos(angle) * p.length
+  };
+}
+
+function update(dt) {
+  const oldPhases = pendulums.map(p => p.phase);
+
+  const meanCos = oldPhases.reduce(
+    (sum, phase) => sum + Math.cos(phase), 0
+  ) / COUNT;
+
+  const meanSin = oldPhases.reduce(
+    (sum, phase) => sum + Math.sin(phase), 0
+  ) / COUNT;
+
+  const meanPhase = Math.atan2(meanSin, meanCos);
+
+  pendulums.forEach((p, i) => {
+    if (!p.dragging) {
+      let force = 0;
+
+      if (coupling) {
+        force = SETTINGS.couplingStrength *
+          Math.sin(meanPhase - oldPhases[i]);
+      }
+
+      p.phase += (p.frequency + force) * dt;
+    }
+
+    p.angle = SETTINGS.amplitude * Math.sin(p.phase);
+
+    const currentSin = Math.sin(p.phase);
+
+    if (
+      !p.dragging &&
+      p.previousSin < 0 &&
+      currentSin >= 0
+    ) {
+      p.pulse = 1;
+      beatCount++;
+
+      const bob = getBob(p);
+
+      pulses.push({
+        x: bob.x,
+        y: bob.y,
+        radius: 3,
+        opacity: 0.35
+      });
+    }
+
+    p.previousSin = currentSin;
+    p.pulse *= Math.exp(-5 * dt);
+  });
+
+  platformTarget = coupling
+    ? meanSin * SETTINGS.platformMotion
+    : 0;
+
+  platformX += (platformTarget - platformX) *
+    (1 - Math.exp(-7 * dt));
+
+  for (const p of pendulums) {
+    const bob = getBob(p);
+
+    p.history.push({ x: bob.x, y: bob.y });
+
+    if (p.history.length > SETTINGS.trailLength) {
+      p.history.shift();
+    }
+  }
+
+  pulses = pulses.filter(pulse => {
+    pulse.radius += 23 * dt;
+    pulse.opacity -= 0.35 * dt;
+    return pulse.opacity > 0;
+  });
+
+  updateStats();
+}
+
+function updateStats() {
+  let sumX = 0;
+  let sumY = 0;
+
+  for (const p of pendulums) {
+    sumX += Math.cos(p.phase);
+    sumY += Math.sin(p.phase);
+  }
+
+  const sync = pendulums.length
+    ? Math.hypot(sumX, sumY) / pendulums.length
+    : 0;
+
+  syncValue.textContent =
+    Math.round(sync * 100) + "%";
+
+  beatValue.textContent = beatCount;
+  countValue.textContent = pendulums.length;
+}
+
+function drawBackground() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawPlatform() {
+  if (!pendulums.length) return;
+
+  const first = pendulums[0];
+  const last = pendulums[pendulums.length - 1];
+
+  const left = first.x + platformX - 22;
+  const right = last.x + platformX + 22;
+  const y = first.y - 15;
+
+  ctx.beginPath();
+  ctx.moveTo(left, y);
+  ctx.lineTo(right, y);
+
+  ctx.strokeStyle = "rgba(255,255,255,0.42)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(left, y - 4);
+  ctx.lineTo(left, y + 4);
+  ctx.moveTo(right, y - 4);
+  ctx.lineTo(right, y + 4);
+
+  ctx.strokeStyle = "rgba(255,255,255,0.25)";
+  ctx.stroke();
+}
+
+function drawTrail(p) {
+  const history = p.history;
+
+  if (history.length < 2) return;
+
+  for (let i = 1; i < history.length; i++) {
+    const a = history[i - 1];
+    const b = history[i];
+
+    const t = i / history.length;
+
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+
+    ctx.strokeStyle =
+      `rgba(255,255,255,${0.015 + t * 0.11})`;
+
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+}
+
+function drawPendulum(p, i) {
+  const pivotX = p.x + platformX;
+  const pivotY = p.y;
+  const bob = getBob(p);
+
+  drawTrail(p);
+
+  ctx.beginPath();
+  ctx.moveTo(pivotX, pivotY);
+  ctx.lineTo(bob.x, bob.y);
+
+  ctx.strokeStyle = p.dragging
+    ? "#ffffff"
+    : "rgba(255,255,255,0.67)";
+
+  ctx.lineWidth = p.dragging ? 1.5 : 0.9;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(pivotX, pivotY, 2.1, 0, TAU);
+  ctx.fillStyle = "rgba(255,255,255,0.9)";
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(bob.x, bob.y, p.dragging ? 9 : 7, 0, TAU);
+
+  ctx.fillStyle = `rgba(255,255,255,${
+    0.73 + p.pulse * 0.27
+  })`;
+
+  ctx.fill();
+
+  ctx.strokeStyle = "rgba(255,255,255,0.38)";
+  ctx.lineWidth = 0.75;
+
+  ctx.beginPath();
+  ctx.arc(bob.x, bob.y, 10 + p.pulse * 5, 0, TAU);
+  ctx.stroke();
+
+  ctx.fillStyle = "rgba(255,255,255,0.4)";
+  ctx.font = "9px Arial";
+  ctx.textAlign = "center";
+
+  ctx.fillText(
+    String(i + 1).padStart(2, "0"),
+    pivotX,
+    pivotY - 24
+  );
+}
+
+function drawPulses() {
+  for (const pulse of pulses) {
+    ctx.beginPath();
+    ctx.arc(pulse.x, pulse.y, pulse.radius, 0, TAU);
+
+    ctx.strokeStyle =
+      `rgba(255,255,255,${pulse.opacity})`;
+
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+  }
+}
+
+function render() {
+  drawBackground();
+  drawPlatform();
+
+  pendulums.forEach((p, i) => {
+    drawPendulum(p, i);
+  });
+
+  drawPulses();
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min((time - lastTime) / 1000, 0.033)
+    : 1 / 60;
+
+  lastTime = time;
+
+  update(dt);
+  render();
+
+  requestAnimationFrame(animate);
+}
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+function findPendulum(x, y) {
+  let nearest = null;
+  let smallest = 25;
+
+  for (const p of pendulums) {
+    const bob = getBob(p);
+
+    const distance = Math.hypot(
+      bob.x - x,
+      bob.y - y
+    );
+
+    if (distance < smallest) {
+      smallest = distance;
+      nearest = p;
+    }
+  }
+
+  return nearest;
+}
+
+function dragPendulum(p, point) {
+  const dx = point.x - (p.x + platformX);
+  const dy = point.y - p.y;
+
+  const angle = clamp(
+    Math.atan2(dx, Math.max(1, dy)),
+    -SETTINGS.amplitude,
+    SETTINGS.amplitude
+  );
+
+  p.angle = angle;
+
+  const value = clamp(
+    angle / SETTINGS.amplitude,
+    -1,
+    1
+  );
+
+  const previousPhase = p.phase;
+  const principal = Math.asin(value);
+
+  const candidates = [
+    principal,
+    Math.PI - principal,
+    principal + TAU,
+    Math.PI - principal + TAU
+  ];
+
+  const current = previousPhase % TAU;
+
+  let closest = candidates[0];
+  let minDist = Infinity;
+
+  for (const candidate of candidates) {
+    const difference = Math.abs(
+      Math.atan2(
+        Math.sin(candidate - current),
+        Math.cos(candidate - current)
+      )
+    );
+
+    if (difference < minDist) {
+      minDist = difference;
+      closest = candidate;
+    }
+  }
+
+  p.phase = closest;
+  p.previousSin = Math.sin(p.phase);
+  p.history = [];
+}
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) {
+    return;
+  }
+
+  const point = getPointer(e);
+  const found = findPendulum(point.x, point.y);
+
+  if (!found) return;
+
+  selected = found;
+  selected.dragging = true;
+
+  pointerDown = {
+    x: point.x,
+    y: point.y,
+    moved: false
+  };
+
+  canvas.setPointerCapture(e.pointerId);
+});
+
+canvas.addEventListener("pointermove", e => {
+  if (!selected || !pointerDown) return;
+
+  const point = getPointer(e);
+
+  const distance = Math.hypot(
+    point.x - pointerDown.x,
+    point.y - pointerDown.y
+  );
+
+  if (distance > 5) {
+    pointerDown.moved = true;
+  }
+
+  if (pointerDown.moved) {
+    dragPendulum(selected, point);
+  }
+});
+
+function releasePointer() {
+  if (!selected) return;
+
+  if (pointerDown && !pointerDown.moved) {
+    selected.phase += Math.PI * 0.65;
+    selected.history = [];
+  }
+
+  selected.previousSin = Math.sin(selected.phase);
+  selected.dragging = false;
+
+  selected = null;
+  pointerDown = null;
+}
+
+canvas.addEventListener("pointerup", releasePointer);
+canvas.addEventListener("pointercancel", releasePointer);
+
+couplingBtn.addEventListener("click", () => {
+  coupling = !coupling;
+
+  couplingBtn.textContent = coupling
+    ? "COUPLING ON"
+    : "COUPLING OFF";
+
+  couplingBtn.classList.toggle("active", coupling);
+});
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  render();
+
+  const link = document.createElement("a");
+
+  link.download =
+    "pendulum-resonance-" + Date.now() + ".png";
+
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>

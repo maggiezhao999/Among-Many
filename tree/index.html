@@ -1,0 +1,664 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TREE — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  border: 1px solid #555;
+  background: transparent;
+  color: white;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.3px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover,
+button.active {
+  background: white;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 28px;
+  left: 42px;
+  right: 42px;
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: flex-end;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.instruction {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  line-height: 1.8;
+}
+
+.stats {
+  display: flex;
+  gap: 28px;
+  text-align: right;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-label {
+  color: #777;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.stat-value {
+  font-size: 20px;
+  font-weight: 300;
+}
+
+@media (max-width: 760px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  h1 {
+    font-size: 25px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .stats {
+    gap: 12px;
+  }
+
+  .stat-value {
+    font-size: 16px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="canvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow"></div>
+    <h1>TREE </h1>
+  </div>
+
+  <div class="controls">
+    <button id="growthBtn" class="active">GROWTH ON</button>
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <div class="instruction">
+    MOVE TO GUIDE THE SUN<br>
+    CLICK A TREE TO SELECT
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-label">TREES</span>
+      <span class="stat-value" id="treeValue">5</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">BRANCHES</span>
+      <span class="stat-value" id="branchValue">0</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">SELECTED</span>
+      <span class="stat-value" id="selectedValue">01</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const growthBtn = document.getElementById("growthBtn");
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+
+const treeValue = document.getElementById("treeValue");
+const branchValue = document.getElementById("branchValue");
+const selectedValue = document.getElementById("selectedValue");
+
+const TAU = Math.PI * 2;
+const TREE_COUNT = 5;
+const MAX_BRANCHES_PER_TREE = 190;
+const MAX_TIPS_PER_TREE = 8;
+const GROWTH_INTERVAL = 0.09;
+
+let W, H, dpr;
+let groundY;
+let trees = [];
+let selectedTree = 0;
+let growing = true;
+let growthTimer = 0;
+let lastTime = 0;
+
+const sun = {
+  x: 0,
+  y: 0,
+  targetX: 0,
+  targetY: 0
+};
+
+function rand(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+class Tree {
+  constructor(x, index) {
+    this.x = x;
+    this.index = index;
+    this.segments = [];
+    this.tips = [];
+    this.maxHeight = H * rand(0.42, 0.58);
+    this.maxWidth = Math.max(40, W * 0.13);
+    this.topY = groundY;
+
+    this.tips.push({
+      x,
+      y: groundY,
+      angle: -Math.PI / 2,
+      width: 3,
+      depth: 0,
+      age: 0,
+      nextSplit: 5
+    });
+  }
+
+  grow() {
+    if (this.segments.length >= MAX_BRANCHES_PER_TREE) {
+      return;
+    }
+
+    const nextTips = [];
+
+    for (const tip of this.tips) {
+      if (
+        this.segments.length >= MAX_BRANCHES_PER_TREE
+      ) {
+        break;
+      }
+
+      if (
+        tip.y < groundY - this.maxHeight ||
+        tip.y < 115 ||
+        tip.width < 0.42 ||
+        tip.age > 38
+      ) {
+        continue;
+      }
+
+      const dx = sun.x - tip.x;
+      const dy = sun.y - tip.y;
+
+      const targetAngle = Math.atan2(dy, dx);
+
+      let difference = Math.atan2(
+        Math.sin(targetAngle - tip.angle),
+        Math.cos(targetAngle - tip.angle)
+      );
+
+      const influence =
+        this.index === selectedTree ? 0.12 : 0.035;
+
+      let angle = tip.angle + difference * influence;
+
+      angle += (-Math.PI / 2 - angle) * 0.06;
+
+      for (const other of trees) {
+        if (other === this) continue;
+
+        const horizontalDistance = tip.x - other.x;
+
+        if (
+          Math.abs(horizontalDistance) < 95 &&
+          tip.y > other.topY - 25
+        ) {
+          const direction =
+            horizontalDistance >= 0 ? 1 : -1;
+
+          angle += direction * 0.035;
+        }
+      }
+
+      angle += rand(-0.055, 0.055);
+
+      angle = clamp(
+        angle,
+        -Math.PI + 0.18,
+        -0.18
+      );
+
+      const length = rand(5, 9);
+
+      const nx = tip.x + Math.cos(angle) * length;
+      const ny = tip.y + Math.sin(angle) * length;
+
+      if (
+        Math.abs(nx - this.x) > this.maxWidth ||
+        nx < 10 ||
+        nx > W - 10
+      ) {
+        continue;
+      }
+
+      const width = Math.max(
+        0.4,
+        tip.width * 0.987
+      );
+
+      this.segments.push({
+        x1: tip.x,
+        y1: tip.y,
+        x2: nx,
+        y2: ny,
+        width
+      });
+
+      this.topY = Math.min(this.topY, ny);
+
+      const updated = {
+        x: nx,
+        y: ny,
+        angle,
+        width,
+        depth: tip.depth,
+        age: tip.age + 1,
+        nextSplit: tip.nextSplit - 1
+      };
+
+      nextTips.push(updated);
+
+      if (
+        updated.nextSplit <= 0 &&
+        tip.depth < 4 &&
+        nextTips.length < MAX_TIPS_PER_TREE &&
+        Math.random() < 0.34
+      ) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+
+        nextTips.push({
+          x: nx,
+          y: ny,
+          angle: clamp(
+            angle + side * rand(0.35, 0.75),
+            -Math.PI + 0.18,
+            -0.18
+          ),
+          width: width * 0.72,
+          depth: tip.depth + 1,
+          age: 0,
+          nextSplit: Math.floor(rand(7, 13))
+        });
+
+        updated.nextSplit = Math.floor(rand(8, 16));
+      }
+    }
+
+    this.tips = nextTips.slice(0, MAX_TIPS_PER_TREE);
+  }
+
+  draw() {
+    const selected = this.index === selectedTree;
+
+    ctx.strokeStyle = selected
+      ? "rgba(255,255,255,0.95)"
+      : "rgba(255,255,255,0.55)";
+
+    ctx.lineCap = "round";
+
+    for (const s of this.segments) {
+      ctx.beginPath();
+      ctx.moveTo(s.x1, s.y1);
+      ctx.lineTo(s.x2, s.y2);
+      ctx.lineWidth = s.width;
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = selected
+      ? "white"
+      : "rgba(255,255,255,0.45)";
+
+    ctx.font = "10px Arial";
+    ctx.textAlign = "center";
+
+    ctx.fillText(
+      String(this.index + 1).padStart(2, "0"),
+      this.x,
+      groundY + 25
+    );
+
+    if (selected) {
+      ctx.beginPath();
+      ctx.arc(this.x, groundY + 7, 4, 0, TAU);
+      ctx.strokeStyle = "white";
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+    }
+  }
+}
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+function resetScene() {
+  groundY = H * 0.86;
+
+  trees = [];
+  selectedTree = 0;
+  growthTimer = 0;
+  lastTime = 0;
+
+  sun.x = W * 0.5;
+  sun.y = H * 0.2;
+  sun.targetX = sun.x;
+  sun.targetY = sun.y;
+
+  for (let i = 0; i < TREE_COUNT; i++) {
+    const x = W * (
+      0.13 + i * 0.74 / (TREE_COUNT - 1)
+    );
+
+    trees.push(new Tree(x, i));
+  }
+
+  growing = true;
+  growthBtn.textContent = "GROWTH ON";
+  growthBtn.classList.add("active");
+
+  updateStats();
+}
+
+function updateStats() {
+  const branches = trees.reduce(
+    (sum, tree) => sum + tree.segments.length,
+    0
+  );
+
+  treeValue.textContent = trees.length;
+  branchValue.textContent = branches;
+
+  selectedValue.textContent =
+    String(selectedTree + 1).padStart(2, "0");
+}
+
+function update(dt) {
+  const easing = 1 - Math.exp(-5 * dt);
+
+  sun.x += (sun.targetX - sun.x) * easing;
+  sun.y += (sun.targetY - sun.y) * easing;
+
+  if (!growing) return;
+
+  growthTimer += dt;
+
+  if (growthTimer >= GROWTH_INTERVAL) {
+    growthTimer = 0;
+
+    for (const tree of trees) {
+      tree.grow();
+    }
+
+    updateStats();
+  }
+}
+
+function drawBackground() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawSun() {
+  ctx.beginPath();
+  ctx.arc(sun.x, sun.y, 9, 0, TAU);
+
+  ctx.strokeStyle = "rgba(255,255,255,0.75)";
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(sun.x, sun.y, 2.5, 0, TAU);
+  ctx.fillStyle = "white";
+  ctx.fill();
+}
+
+function drawGround() {
+  ctx.beginPath();
+  ctx.moveTo(0, groundY);
+  ctx.lineTo(W, groundY);
+
+  ctx.strokeStyle = "rgba(255,255,255,0.18)";
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+}
+
+function render(showSun = true) {
+  drawBackground();
+  drawGround();
+
+  for (const tree of trees) {
+    tree.draw();
+  }
+
+  if (showSun) {
+    drawSun();
+  }
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min((time - lastTime) / 1000, 0.033)
+    : 1 / 60;
+
+  lastTime = time;
+
+  update(dt);
+  render();
+
+  requestAnimationFrame(animate);
+}
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+function findTree(x, y) {
+  let nearest = null;
+  let bestDistance = 30;
+
+  for (const tree of trees) {
+    for (const s of tree.segments) {
+      const dx = s.x2 - s.x1;
+      const dy = s.y2 - s.y1;
+      const len2 = dx * dx + dy * dy;
+
+      const t = len2 > 0
+        ? clamp(
+            ((x - s.x1) * dx +
+             (y - s.y1) * dy) / len2,
+            0,
+            1
+          )
+        : 0;
+
+      const px = s.x1 + t * dx;
+      const py = s.y1 + t * dy;
+
+      const distance = Math.hypot(
+        x - px,
+        y - py
+      );
+
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        nearest = tree;
+      }
+    }
+  }
+
+  return nearest;
+}
+
+canvas.addEventListener("pointermove", e => {
+  const p = getPointer(e);
+
+  sun.targetX = clamp(p.x, 20, W - 20);
+  sun.targetY = clamp(p.y, 60, groundY - 80);
+});
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) {
+    return;
+  }
+
+  const p = getPointer(e);
+  const found = findTree(p.x, p.y);
+
+  if (found) {
+    selectedTree = found.index;
+    updateStats();
+  }
+});
+
+growthBtn.addEventListener("click", () => {
+  growing = !growing;
+
+  growthBtn.textContent = growing
+    ? "GROWTH ON"
+    : "GROWTH PAUSED";
+
+  growthBtn.classList.toggle("active", growing);
+});
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  render(false);
+
+  const link = document.createElement("a");
+
+  link.download =
+    "tree-competition-" + Date.now() + ".png";
+
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>

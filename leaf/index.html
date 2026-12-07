@@ -1,0 +1,754 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LEAF — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  border: 1px solid #555;
+  color: white;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover {
+  background: white;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 28px;
+  left: 42px;
+  right: 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.instruction {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  line-height: 1.8;
+}
+
+.stats {
+  display: flex;
+  gap: 28px;
+  text-align: right;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-label {
+  color: #777;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.stat-value {
+  font-size: 20px;
+  font-weight: 300;
+}
+
+@media (max-width: 750px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  h1 {
+    font-size: 25px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .stats {
+    gap: 12px;
+  }
+
+  .stat-value {
+    font-size: 16px;
+  }
+
+  .instruction {
+    max-width: 145px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="canvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow">
+     
+    </div>
+    <h1>LEAF</h1>
+  </div>
+
+  <div class="controls">
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <div class="instruction">
+    MOVE TO CREATE WIND<br>
+    HOLD TO CREATE A VORTEX
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-label">FLOATING</span>
+      <span class="stat-value" id="floatingValue">0</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">SETTLED</span>
+      <span class="stat-value" id="settledValue">0</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">WIND</span>
+      <span class="stat-value" id="windValue">0%</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+
+const floatingValue = document.getElementById("floatingValue");
+const settledValue = document.getElementById("settledValue");
+const windValue = document.getElementById("windValue");
+
+const TAU = Math.PI * 2;
+const COUNT = 115;
+
+let W, H, dpr;
+let leaves = [];
+let groundY = 0;
+let lastTime = 0;
+let elapsed = 0;
+
+const mouse = {
+  x: 0,
+  y: 0,
+  active: false,
+  down: false,
+  lastTime: 0
+};
+
+const wind = {
+  x: 0,
+  y: 0,
+  targetX: 0,
+  targetY: 0
+};
+
+function rand(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+class Leaf {
+  constructor() {
+    this.x = rand(15, W - 15);
+    this.y = rand(-H * 0.4, groundY - 30);
+
+    this.vx = rand(-0.45, 0.45);
+    this.vy = rand(0.15, 0.65);
+
+    this.angle = rand(0, TAU);
+    this.spin = rand(-0.025, 0.025);
+
+    this.size = rand(6, 15);
+    this.width = rand(0.38, 0.7);
+
+    this.phase = rand(0, TAU);
+    this.fallSpeed = rand(0.25, 0.7);
+    this.sensitivity = rand(0.7, 1.4);
+
+    this.settled = false;
+    this.trail = [];
+    this.trailTimer = 0;
+    this.opacity = rand(0.55, 0.95);
+  }
+
+  lift(forceX, forceY) {
+    this.settled = false;
+    this.vx = forceX + rand(-0.4, 0.4);
+    this.vy = forceY - rand(1.1, 2.1);
+  }
+
+  update(dt, time) {
+    const step = Math.min(dt * 60, 2);
+
+    const dx = this.x - mouse.x;
+    const dy = this.y - mouse.y;
+    const distance = Math.hypot(dx, dy);
+
+    const radius = mouse.down ? 190 : 155;
+    const nearby = mouse.active
+      ? Math.max(0, 1 - distance / radius)
+      : 0;
+
+    if (this.settled) {
+      if (mouse.down && nearby > 0) {
+        const tangentX = -dy / Math.max(distance, 1);
+        const tangentY = dx / Math.max(distance, 1);
+
+        if (nearby > 0.25) {
+          this.lift(
+            tangentX * rand(1.5, 3.2),
+            tangentY * 1.2
+          );
+        }
+      } else if (
+        nearby > 0.15 &&
+        Math.hypot(wind.x, wind.y) > 1.2
+      ) {
+        this.lift(wind.x * 0.65, wind.y * 0.4);
+      }
+
+      if (this.settled) return;
+    }
+
+    const naturalSway =
+      Math.sin(time * 0.0015 + this.phase) * 0.016;
+
+    const ambientWind =
+      Math.sin(time * 0.00045 + this.y * 0.005) * 0.013;
+
+    this.vx += (naturalSway + ambientWind) * step;
+    this.vy += this.fallSpeed * 0.007 * step;
+
+    this.vx += wind.x * 0.008 *
+      this.sensitivity * step;
+
+    this.vy += wind.y * 0.006 *
+      this.sensitivity * step;
+
+    if (nearby > 0) {
+      this.vx += wind.x * nearby * 0.1 * step;
+      this.vy += wind.y * nearby * 0.085 * step;
+    }
+
+    if (mouse.down && nearby > 0) {
+      const tangentX = -dy / Math.max(distance, 1);
+      const tangentY = dx / Math.max(distance, 1);
+
+      const vortexStrength = nearby * 0.22;
+
+      this.vx += tangentX * vortexStrength * step;
+      this.vy += tangentY * vortexStrength * step;
+
+      const desiredRadius = 75;
+      const radialForce =
+        (distance - desiredRadius) * 0.0018 * nearby;
+
+      this.vx -= dx / Math.max(distance, 1) *
+        radialForce * step;
+
+      this.vy -= dy / Math.max(distance, 1) *
+        radialForce * step;
+
+      this.vy -= nearby * 0.045 * step;
+      this.spin += nearby * 0.0008 * step;
+    }
+
+    this.vx *= Math.pow(0.993, step);
+    this.vy *= Math.pow(0.998, step);
+
+    this.vx = clamp(this.vx, -3.7, 3.7);
+    this.vy = clamp(this.vy, -3.5, 2);
+
+    this.x += this.vx * step;
+    this.y += this.vy * step;
+
+    this.angle += (
+      this.spin +
+      Math.sin(time * 0.002 + this.phase) * 0.006
+    ) * step;
+
+    this.spin *= Math.pow(0.999, step);
+
+    if (this.x < -this.size) {
+      this.x = W + this.size;
+      this.trail = [];
+    }
+
+    if (this.x > W + this.size) {
+      this.x = -this.size;
+      this.trail = [];
+    }
+
+    if (this.y < -35) {
+      this.y = -35;
+      this.vy = Math.abs(this.vy) * 0.3;
+    }
+
+    if (this.y >= groundY - this.size * 0.25) {
+      this.y = groundY - this.size * 0.25;
+
+      this.vx = 0;
+      this.vy = 0;
+
+      this.settled = true;
+      this.angle = rand(-0.65, 0.65);
+
+      this.trail = [];
+    }
+
+    this.trailTimer += dt;
+
+    if (this.trailTimer > 0.045) {
+      this.trailTimer = 0;
+
+      this.trail.push({
+        x: this.x,
+        y: this.y
+      });
+
+      if (this.trail.length > 45) {
+        this.trail.shift();
+      }
+    }
+  }
+
+  drawTrail() {
+    if (this.trail.length < 2) return;
+
+    ctx.beginPath();
+    ctx.moveTo(this.trail[0].x, this.trail[0].y);
+
+    for (let i = 1; i < this.trail.length; i++) {
+      ctx.lineTo(
+        this.trail[i].x,
+        this.trail[i].y
+      );
+    }
+
+    ctx.strokeStyle =
+      "rgba(255,255,255,0.065)";
+
+    ctx.lineWidth = 0.65;
+    ctx.stroke();
+  }
+
+  draw(time) {
+    const s = this.size;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle);
+
+    if (!this.settled) {
+      const flutter =
+        Math.sin(time * 0.004 + this.phase);
+
+      ctx.scale(
+        0.75 + Math.abs(flutter) * 0.25,
+        1
+      );
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(s, 0);
+
+    ctx.quadraticCurveTo(
+      s * 0.12,
+      -s * this.width,
+      -s * 0.8,
+      -s * 0.1
+    );
+
+    ctx.quadraticCurveTo(
+      -s * 0.9,
+      s * 0.18,
+      -s * 0.6,
+      s * 0.4
+    );
+
+    ctx.quadraticCurveTo(
+      s * 0.2,
+      s * this.width,
+      s,
+      0
+    );
+
+    ctx.closePath();
+
+    ctx.strokeStyle =
+      `rgba(255,255,255,${this.opacity})`;
+
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.9, s * 0.15);
+    ctx.lineTo(s * 1.2, 0);
+
+    ctx.strokeStyle =
+      `rgba(255,255,255,${this.opacity * 0.6})`;
+
+    ctx.lineWidth = 0.55;
+    ctx.stroke();
+
+    for (let i = -1; i <= 1; i++) {
+      const x = i * s * 0.35;
+
+      ctx.beginPath();
+      ctx.moveTo(x, s * 0.035);
+
+      ctx.lineTo(
+        x - s * 0.18,
+        -s * 0.26
+      );
+
+      ctx.strokeStyle =
+        "rgba(255,255,255,0.3)";
+
+      ctx.lineWidth = 0.4;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+function resetScene() {
+  groundY = H * 0.86;
+
+  leaves = [];
+
+  for (let i = 0; i < COUNT; i++) {
+    leaves.push(new Leaf());
+  }
+
+  wind.x = 0;
+  wind.y = 0;
+  wind.targetX = 0;
+  wind.targetY = 0;
+
+  mouse.down = false;
+  mouse.active = false;
+  mouse.lastTime = 0;
+
+  lastTime = 0;
+  elapsed = 0;
+
+  updateStats();
+}
+
+function updateStats() {
+  const settled = leaves.filter(
+    leaf => leaf.settled
+  ).length;
+
+  floatingValue.textContent = COUNT - settled;
+  settledValue.textContent = settled;
+
+  const strength = Math.hypot(wind.x, wind.y);
+
+  windValue.textContent =
+    Math.round(clamp(strength / 4, 0, 1) * 100) +
+    "%";
+}
+
+function update(dt, time) {
+  const step = Math.min(dt * 60, 2);
+
+  wind.targetX *= Math.pow(0.9, step);
+  wind.targetY *= Math.pow(0.9, step);
+
+  const smoothing = 1 - Math.exp(-8 * dt);
+
+  wind.x += (wind.targetX - wind.x) * smoothing;
+  wind.y += (wind.targetY - wind.y) * smoothing;
+
+  for (const leaf of leaves) {
+    leaf.update(dt, time);
+  }
+
+  updateStats();
+}
+
+function drawGround() {
+  ctx.beginPath();
+  ctx.moveTo(0, groundY);
+  ctx.lineTo(W, groundY);
+
+  ctx.strokeStyle = "rgba(255,255,255,0.12)";
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+}
+
+function drawVortex(time) {
+  if (!mouse.down) return;
+
+  ctx.save();
+  ctx.translate(mouse.x, mouse.y);
+
+  const rotation = time * 0.0005;
+
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+
+    ctx.arc(
+      0, 0,
+      45 + i * 45,
+      rotation + i * 0.8,
+      rotation + i * 0.8 + Math.PI * 0.8
+    );
+
+    ctx.strokeStyle =
+      `rgba(255,255,255,${0.12 - i * 0.025})`;
+
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function render(time = elapsed * 1000) {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+
+  drawGround();
+
+  for (const leaf of leaves) {
+    leaf.drawTrail();
+  }
+
+  for (const leaf of leaves) {
+    leaf.draw(time);
+  }
+
+  drawVortex(time);
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min((time - lastTime) / 1000, 0.033)
+    : 1 / 60;
+
+  lastTime = time;
+  elapsed += dt;
+
+  update(dt, time);
+  render(time);
+
+  requestAnimationFrame(animate);
+}
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+canvas.addEventListener("pointermove", e => {
+  const p = getPointer(e);
+  const now = performance.now();
+
+  if (mouse.active) {
+    const dt = Math.max(
+      8,
+      now - mouse.lastTime
+    );
+
+    const dx = p.x - mouse.x;
+    const dy = p.y - mouse.y;
+
+    wind.targetX = clamp(
+      dx * 16 / dt * 0.14,
+      -4,
+      4
+    );
+
+    wind.targetY = clamp(
+      dy * 16 / dt * 0.11,
+      -3,
+      3
+    );
+  }
+
+  mouse.x = p.x;
+  mouse.y = p.y;
+  mouse.active = true;
+  mouse.lastTime = now;
+});
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) {
+    return;
+  }
+
+  const p = getPointer(e);
+
+  mouse.x = p.x;
+  mouse.y = p.y;
+  mouse.active = true;
+  mouse.down = true;
+  mouse.lastTime = performance.now();
+
+  canvas.setPointerCapture(e.pointerId);
+});
+
+function releasePointer() {
+  mouse.down = false;
+}
+
+canvas.addEventListener("pointerup", releasePointer);
+canvas.addEventListener("pointercancel", releasePointer);
+
+canvas.addEventListener("pointerleave", () => {
+  if (!mouse.down) {
+    mouse.active = false;
+    wind.targetX = 0;
+    wind.targetY = 0;
+  }
+});
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  const wasDown = mouse.down;
+  mouse.down = false;
+
+  render();
+
+  const link = document.createElement("a");
+
+  link.download =
+    "leaf-collective-movement-" +
+    Date.now() +
+    ".png";
+
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+
+  mouse.down = wasDown;
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>

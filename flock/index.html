@@ -1,0 +1,778 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FLOCK — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  border: 1px solid #555;
+  color: white;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.3px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover,
+button.active {
+  background: white;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 28px;
+  left: 42px;
+  right: 42px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.instruction {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+}
+
+.stats {
+  display: flex;
+  gap: 30px;
+  text-align: right;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-label {
+  color: #777;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.stat-value {
+  color: white;
+  font-size: 20px;
+  font-weight: 300;
+}
+
+@media(max-width: 800px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  h1 {
+    font-size: 25px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .stats {
+    gap: 12px;
+  }
+
+  .stat-value {
+    font-size: 16px;
+  }
+
+  .instruction {
+    max-width: 130px;
+    line-height: 1.7;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="flockCanvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow">
+      
+    </div>
+    <h1>FLOCK </h1>
+  </div>
+
+  <div class="controls">
+    <button class="mode-btn active" data-mode="follow">
+      FOLLOW
+    </button>
+    <button class="mode-btn" data-mode="resist">
+      RESIST
+    </button>
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <div class="instruction">
+    MOVE YOUR CURSOR TO GUIDE THE BIRD
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-label">TIME</span>
+      <span class="stat-value" id="timeValue">00:00</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">BIRDS INFLUENCED</span>
+      <span class="stat-value" id="influencedValue">0 / 60</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">COLLECTIVE ALIGNMENT</span>
+      <span class="stat-value" id="alignmentValue">0%</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+const canvas = document.getElementById("flockCanvas");
+const ctx = canvas.getContext("2d");
+
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+
+const timeValue = document.getElementById("timeValue");
+const influencedValue = document.getElementById("influencedValue");
+const alignmentValue = document.getElementById("alignmentValue");
+
+const modeButtons = document.querySelectorAll(".mode-btn");
+
+const COUNT = 60;
+const TAU = Math.PI * 2;
+
+const SETTINGS = {
+  maxSpeed: 2.5,
+  maxForce: 0.065,
+  neighborRadius: 90,
+  separationRadius: 30,
+  influenceRadius: 180,
+  alignmentWeight: 0.75,
+  cohesionWeight: 0.32,
+  separationWeight: 1.45
+};
+
+let W, H, dpr;
+let birds = [];
+let leader;
+let mode = "follow";
+let elapsed = 0;
+let lastTime = 0;
+let trace = [];
+
+const pointer = {
+  x: 0,
+  y: 0,
+  active: false
+};
+
+function rand(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function distance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function limitVector(x, y, max) {
+  const mag = Math.hypot(x, y);
+
+  if (mag > max && mag > 0) {
+    return {
+      x: x / mag * max,
+      y: y / mag * max
+    };
+  }
+
+  return { x, y };
+}
+
+function steerTowards(bird, dx, dy, strength = 1) {
+  const length = Math.hypot(dx, dy);
+
+  if (length < 0.0001) {
+    return { x: 0, y: 0 };
+  }
+
+  const desiredX = dx / length * SETTINGS.maxSpeed;
+  const desiredY = dy / length * SETTINGS.maxSpeed;
+
+  const steer = limitVector(
+    desiredX - bird.vx,
+    desiredY - bird.vy,
+    SETTINGS.maxForce
+  );
+
+  return {
+    x: steer.x * strength,
+    y: steer.y * strength
+  };
+}
+
+function createBird(x, y) {
+  const angle = rand(0, TAU);
+  const speed = rand(1.1, 2.2);
+
+  return {
+    x,
+    y,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    phase: rand(0, TAU),
+    size: rand(4.5, 6.8),
+    influenced: false
+  };
+}
+
+function resetScene() {
+  birds = [];
+
+  leader = {
+    x: W * 0.5,
+    y: H * 0.5,
+    vx: 1.6,
+    vy: 0,
+    phase: 0,
+    size: 10
+  };
+
+  pointer.x = leader.x;
+  pointer.y = leader.y;
+  pointer.active = false;
+
+  for (let i = 0; i < COUNT; i++) {
+    const angle = rand(0, TAU);
+    const radius = Math.sqrt(Math.random()) *
+      Math.min(W * 0.33, H * 0.35);
+
+    const x = W * 0.5 + Math.cos(angle) * radius;
+    const y = H * 0.5 + Math.sin(angle) * radius;
+
+    birds.push(createBird(x, y));
+  }
+
+  trace = [];
+  elapsed = 0;
+  lastTime = 0;
+
+  timeValue.textContent = "00:00";
+  influencedValue.textContent = "0 / " + COUNT;
+  alignmentValue.textContent = "0%";
+}
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+function updateLeader(step, time) {
+  let targetX;
+  let targetY;
+
+  if (pointer.active) {
+    targetX = pointer.x;
+    targetY = pointer.y;
+  } else {
+    targetX = W * 0.5 +
+      Math.cos(time * 0.00045) * W * 0.18;
+
+    targetY = H * 0.5 +
+      Math.sin(time * 0.00065) * H * 0.18;
+  }
+
+  const dx = targetX - leader.x;
+  const dy = targetY - leader.y;
+
+  const desiredVX = clamp(dx * 0.075, -5, 5);
+  const desiredVY = clamp(dy * 0.075, -5, 5);
+
+  const easing = 1 - Math.pow(0.82, step);
+
+  leader.vx += (desiredVX - leader.vx) * easing;
+  leader.vy += (desiredVY - leader.vy) * easing;
+
+  leader.x += leader.vx * step;
+  leader.y += leader.vy * step;
+
+  leader.x = clamp(leader.x, 12, W - 12);
+  leader.y = clamp(leader.y, 12, H - 12);
+
+  leader.phase += 0.12 * step;
+
+  trace.push({
+    x: leader.x,
+    y: leader.y
+  });
+
+  if (trace.length > 1400) {
+    trace.shift();
+  }
+}
+
+function updateBirds(step, time) {
+  const snapshot = birds.map(b => ({
+    x: b.x,
+    y: b.y,
+    vx: b.vx,
+    vy: b.vy
+  }));
+
+  for (let i = 0; i < birds.length; i++) {
+    const bird = birds[i];
+    const self = snapshot[i];
+
+    let alignX = 0;
+    let alignY = 0;
+    let centerX = 0;
+    let centerY = 0;
+    let separateX = 0;
+    let separateY = 0;
+
+    let neighbors = 0;
+    let closeNeighbors = 0;
+
+    for (let j = 0; j < snapshot.length; j++) {
+      if (i === j) continue;
+
+      const other = snapshot[j];
+
+      const dx = other.x - self.x;
+      const dy = other.y - self.y;
+      const d = Math.hypot(dx, dy);
+
+      if (
+        d > 0.01 &&
+        d < SETTINGS.neighborRadius
+      ) {
+        alignX += other.vx;
+        alignY += other.vy;
+
+        centerX += other.x;
+        centerY += other.y;
+
+        neighbors++;
+      }
+
+      if (
+        d > 0.01 &&
+        d < SETTINGS.separationRadius
+      ) {
+        separateX -= dx / (d * d);
+        separateY -= dy / (d * d);
+        closeNeighbors++;
+      }
+    }
+
+    let ax = 0;
+    let ay = 0;
+
+    if (neighbors > 0) {
+      const alignment = steerTowards(
+        bird,
+        alignX / neighbors,
+        alignY / neighbors,
+        SETTINGS.alignmentWeight
+      );
+
+      const cohesion = steerTowards(
+        bird,
+        centerX / neighbors - self.x,
+        centerY / neighbors - self.y,
+        SETTINGS.cohesionWeight
+      );
+
+      ax += alignment.x + cohesion.x;
+      ay += alignment.y + cohesion.y;
+    }
+
+    if (closeNeighbors > 0) {
+      const separation = steerTowards(
+        bird,
+        separateX,
+        separateY,
+        SETTINGS.separationWeight
+      );
+
+      ax += separation.x;
+      ay += separation.y;
+    }
+
+    const dx = leader.x - bird.x;
+    const dy = leader.y - bird.y;
+    const d = Math.hypot(dx, dy);
+
+    bird.influenced = d < SETTINGS.influenceRadius;
+
+    if (bird.influenced) {
+      const influence =
+        1 - d / SETTINGS.influenceRadius;
+
+      if (mode === "follow") {
+        const follow = steerTowards(
+          bird,
+          dx + leader.vx * 18,
+          dy + leader.vy * 18,
+          2.8 * influence
+        );
+
+        const alignWithLeader = steerTowards(
+          bird,
+          leader.vx,
+          leader.vy,
+          1.5 * influence
+        );
+
+        ax += follow.x + alignWithLeader.x;
+        ay += follow.y + alignWithLeader.y;
+      } else {
+        const avoid = steerTowards(
+          bird,
+          -dx,
+          -dy,
+          4.1 * influence
+        );
+
+        ax += avoid.x;
+        ay += avoid.y;
+      }
+    }
+
+    const margin = 85;
+
+    let edgeX = 0;
+    let edgeY = 0;
+
+    if (bird.x < margin) {
+      edgeX = (margin - bird.x) / margin;
+    }
+
+    if (bird.x > W - margin) {
+      edgeX = -(bird.x - (W - margin)) / margin;
+    }
+
+    if (bird.y < margin) {
+      edgeY = (margin - bird.y) / margin;
+    }
+
+    if (bird.y > H - margin) {
+      edgeY = -(bird.y - (H - margin)) / margin;
+    }
+
+    ax += edgeX * 0.12;
+    ay += edgeY * 0.12;
+
+    bird.vx += ax * step;
+    bird.vy += ay * step;
+
+    const velocity = limitVector(
+      bird.vx,
+      bird.vy,
+      SETTINGS.maxSpeed
+    );
+
+    bird.vx = velocity.x;
+    bird.vy = velocity.y;
+
+    bird.x += bird.vx * step;
+    bird.y += bird.vy * step;
+
+    bird.x = clamp(bird.x, 5, W - 5);
+    bird.y = clamp(bird.y, 5, H - 5);
+
+    bird.phase += (0.12 + bird.size * 0.005) * step;
+  }
+}
+
+function drawBird(bird, isLeader = false) {
+  const angle = Math.atan2(bird.vy, bird.vx);
+  const size = bird.size;
+
+  const wing =
+    Math.sin(bird.phase * 2) * size * 0.26;
+
+  ctx.save();
+  ctx.translate(bird.x, bird.y);
+  ctx.rotate(angle);
+
+  ctx.beginPath();
+
+  ctx.moveTo(size, 0);
+  ctx.lineTo(-size * 0.25, -size * 0.62 - wing);
+  ctx.lineTo(-size * 0.88, -size * 0.35 - wing);
+
+  ctx.moveTo(size, 0);
+  ctx.lineTo(-size * 0.25, size * 0.62 + wing);
+  ctx.lineTo(-size * 0.88, size * 0.35 + wing);
+
+  ctx.strokeStyle = isLeader
+    ? "#ffffff"
+    : "rgba(255,255,255,0.67)";
+
+  ctx.lineWidth = isLeader ? 1.8 : 0.95;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.stroke();
+
+  if (isLeader) {
+    ctx.beginPath();
+    ctx.arc(0, 0, 2, 0, TAU);
+    ctx.fillStyle = "white";
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawTrace() {
+  if (trace.length < 2) return;
+
+  ctx.beginPath();
+  ctx.moveTo(trace[0].x, trace[0].y);
+
+  for (let i = 1; i < trace.length; i++) {
+    ctx.lineTo(trace[i].x, trace[i].y);
+  }
+
+  ctx.strokeStyle = "rgba(255,255,255,0.22)";
+  ctx.lineWidth = 0.85;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+}
+
+function drawLeaderIndicator() {
+  ctx.beginPath();
+
+  ctx.arc(
+    leader.x,
+    leader.y,
+    19,
+    0,
+    TAU
+  );
+
+  ctx.strokeStyle = "rgba(255,255,255,0.25)";
+  ctx.lineWidth = 0.7;
+  ctx.setLineDash([2, 5]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function updateStats() {
+  const minutes = Math.floor(elapsed / 60);
+  const seconds = Math.floor(elapsed % 60);
+
+  timeValue.textContent =
+    String(minutes).padStart(2, "0") +
+    ":" +
+    String(seconds).padStart(2, "0");
+
+  const influenced = birds.filter(
+    b => b.influenced
+  ).length;
+
+  influencedValue.textContent =
+    influenced + " / " + COUNT;
+
+  let sumX = 0;
+  let sumY = 0;
+
+  for (const bird of birds) {
+    const speed = Math.hypot(bird.vx, bird.vy);
+
+    if (speed > 0) {
+      sumX += bird.vx / speed;
+      sumY += bird.vy / speed;
+    }
+  }
+
+  const alignment =
+    Math.hypot(sumX, sumY) / birds.length;
+
+  alignmentValue.textContent =
+    Math.round(alignment * 100) + "%";
+}
+
+function render() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+
+  drawTrace();
+
+  for (const bird of birds) {
+    drawBird(bird);
+  }
+
+  drawLeaderIndicator();
+  drawBird(leader, true);
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min((time - lastTime) / 1000, 0.033)
+    : 1 / 60;
+
+  lastTime = time;
+
+  elapsed += dt;
+
+  const step = dt * 60;
+
+  updateLeader(step, time);
+  updateBirds(step, time);
+
+  render();
+  updateStats();
+
+  requestAnimationFrame(animate);
+}
+
+window.addEventListener("pointermove", e => {
+  pointer.x = e.clientX;
+  pointer.y = e.clientY;
+  pointer.active = true;
+});
+
+window.addEventListener("pointerdown", e => {
+  if (e.target !== canvas) return;
+
+  pointer.x = e.clientX;
+  pointer.y = e.clientY;
+  pointer.active = true;
+});
+
+modeButtons.forEach(button => {
+  button.addEventListener("click", () => {
+    mode = button.dataset.mode;
+
+    modeButtons.forEach(btn => {
+      btn.classList.toggle(
+        "active",
+        btn.dataset.mode === mode
+      );
+    });
+  });
+});
+
+resetBtn.addEventListener("click", () => {
+  resetScene();
+});
+
+saveBtn.addEventListener("click", () => {
+  render();
+
+  const link = document.createElement("a");
+
+  link.download =
+    "flock-alignment-" + Date.now() + ".png";
+
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>

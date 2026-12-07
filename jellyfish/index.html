@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JELLYFISH — Archive of Influence</title>
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  border: 1px solid #555;
+  color: white;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover {
+  background: white;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 28px;
+  left: 42px;
+  right: 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.instruction {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  line-height: 1.8;
+}
+
+.stats {
+  display: flex;
+  gap: 28px;
+  text-align: right;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-label {
+  color: #777;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.stat-value {
+  font-size: 20px;
+  font-weight: 300;
+}
+
+@media (max-width: 760px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  h1 {
+    font-size: 25px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .stats {
+    gap: 12px;
+  }
+
+  .stat-value {
+    font-size: 16px;
+  }
+
+  .instruction {
+    max-width: 145px;
+  }
+}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow"></div>
+    <h1>JELLYFISH</h1>
+  </div>
+
+  <div class="controls">
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <div class="instruction">
+    MOVE TO CREATE CURRENT<br>
+    HOLD TO GATHER
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-label">JELLYFISH</span>
+      <span class="stat-value" id="countValue">0</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">CLUSTERS</span>
+      <span class="stat-value" id="clusterValue">0</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">CURRENT</span>
+      <span class="stat-value" id="currentValue">0%</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+
+const countValue = document.getElementById("countValue");
+const clusterValue = document.getElementById("clusterValue");
+const currentValue = document.getElementById("currentValue");
+
+const TAU = Math.PI * 2;
+const COUNT = 26;
+
+let W, H, dpr;
+let jellyfish = [];
+let lastTime = 0;
+let elapsed = 0;
+let clusterCount = 0;
+
+const mouse = {
+  x: 0,
+  y: 0,
+  active: false,
+  down: false,
+  lastTime: 0
+};
+
+const current = {
+  x: 0,
+  y: 0,
+  targetX: 0,
+  targetY: 0
+};
+
+function rand(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+class Jellyfish {
+  constructor() {
+    this.x = rand(W * 0.1, W * 0.9);
+    this.y = rand(H * 0.14, H * 0.84);
+
+    this.vx = rand(-0.3, 0.3);
+    this.vy = rand(-0.18, 0.18);
+
+    this.size = rand(18, 38);
+    this.phase = rand(0, TAU);
+    this.spin = rand(-0.008, 0.008);
+    this.angle = rand(-0.2, 0.2);
+
+    this.tentacles = Math.floor(rand(6, 11));
+    this.lengths = Array.from({ length: this.tentacles }, () => rand(0.9, 1.6));
+    this.offsets = Array.from({ length: this.tentacles }, () => rand(0, TAU));
+
+    this.opacity = rand(0.45, 0.9);
+    this.pulseStrength = rand(0.8, 1.2);
+    this.trail = [];
+    this.trailTimer = 0;
+  }
+
+  update(dt, time, others) {
+    const step = Math.min(dt * 60, 2);
+
+    const dxm = mouse.x - this.x;
+    const dym = mouse.y - this.y;
+    const distanceToMouse = Math.hypot(dxm, dym);
+    const nearMouse = mouse.active ? Math.max(0, 1 - distanceToMouse / 220) : 0;
+
+    let cohesionX = 0;
+    let cohesionY = 0;
+    let alignmentX = 0;
+    let alignmentY = 0;
+    let separationX = 0;
+    let separationY = 0;
+    let neighbors = 0;
+    let close = 0;
+
+    for (const other of others) {
+      if (other === this) continue;
+
+      const dx = other.x - this.x;
+      const dy = other.y - this.y;
+      const d = Math.hypot(dx, dy);
+
+      if (d > 0 && d < 150) {
+        cohesionX += other.x;
+        cohesionY += other.y;
+        alignmentX += other.vx;
+        alignmentY += other.vy;
+        neighbors++;
+      }
+
+      if (d > 0 && d < 54) {
+        separationX -= dx / (d * d);
+        separationY -= dy / (d * d);
+        close++;
+      }
+    }
+
+    let ax = 0;
+    let ay = 0;
+
+    if (neighbors > 0) {
+      const centerX = cohesionX / neighbors;
+      const centerY = cohesionY / neighbors;
+
+      ax += (centerX - this.x) * 0.0005;
+      ay += (centerY - this.y) * 0.0005;
+
+      ax += (alignmentX / neighbors - this.vx) * 0.016;
+      ay += (alignmentY / neighbors - this.vy) * 0.016;
+    }
+
+    if (close > 0) {
+      ax += separationX * 0.28;
+      ay += separationY * 0.28;
+    }
+
+    ax += current.x * 0.018;
+    ay += current.y * 0.018;
+
+    const pulse = Math.sin(time * 0.0023 + this.phase) * 0.5 + 0.5;
+    ay -= pulse * 0.012 * this.pulseStrength;
+
+    ax += Math.sin(time * 0.0008 + this.phase * 2) * 0.004;
+    ay += Math.cos(time * 0.0011 + this.phase) * 0.003;
+
+    if (nearMouse > 0) {
+      ax += current.x * nearMouse * 0.04;
+      ay += current.y * nearMouse * 0.03;
+    }
+
+    if (mouse.down && mouse.active) {
+      const d = Math.max(distanceToMouse, 1);
+      const gather = Math.max(0, 1 - d / 220);
+
+      ax += (dxm / d) * gather * 0.08;
+      ay += (dym / d) * gather * 0.08;
+
+      const tangentX = -dym / d;
+      const tangentY = dxm / d;
+
+      ax += tangentX * gather * 0.014;
+      ay += tangentY * gather * 0.014;
+    }
+
+    const margin = 90;
+
+    if (this.x < margin) ax += (margin - this.x) * 0.0014;
+    if (this.x > W - margin) ax -= (this.x - (W - margin)) * 0.0014;
+    if (this.y < margin) ay += (margin - this.y) * 0.0012;
+    if (this.y > H - margin) ay -= (this.y - (H - margin)) * 0.0012;
+
+    this.vx += ax * step;
+    this.vy += ay * step;
+
+    this.vx *= Math.pow(0.992, step);
+    this.vy *= Math.pow(0.992, step);
+
+    this.vx = clamp(this.vx, -1.8, 1.8);
+    this.vy = clamp(this.vy, -1.5, 1.5);
+
+    this.x += this.vx * step;
+    this.y += this.vy * step;
+
+    this.angle += (this.spin + this.vx * 0.003) * step;
+
+    this.trailTimer += dt;
+    if (this.trailTimer > 0.06) {
+      this.trailTimer = 0;
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > 36) {
+        this.trail.shift();
+      }
+    }
+  }
+
+  drawTrail() {
+    if (this.trail.length < 2) return;
+
+    ctx.beginPath();
+    ctx.moveTo(this.trail[0].x, this.trail[0].y);
+
+    for (let i = 1; i < this.trail.length; i++) {
+      ctx.lineTo(this.trail[i].x, this.trail[i].y);
+    }
+
+    ctx.strokeStyle = "rgba(255,255,255,0.045)";
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+
+  draw(time) {
+    const pulse = 0.84 + (Math.sin(time * 0.0032 + this.phase) * 0.5 + 0.5) * 0.26;
+    const bellW = this.size * pulse;
+    const bellH = this.size * 0.72 * pulse;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle);
+
+    ctx.beginPath();
+    ctx.moveTo(-bellW, 0);
+    ctx.quadraticCurveTo(-bellW * 0.55, -bellH * 1.05, 0, -bellH);
+    ctx.quadraticCurveTo(bellW * 0.55, -bellH * 1.05, bellW, 0);
+    ctx.quadraticCurveTo(bellW * 0.72, bellH * 0.25, 0, bellH * 0.32);
+    ctx.quadraticCurveTo(-bellW * 0.72, bellH * 0.25, -bellW, 0);
+    ctx.closePath();
+
+    ctx.strokeStyle = `rgba(255,255,255,${this.opacity})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-bellW * 0.65, 0);
+    ctx.quadraticCurveTo(0, bellH * 0.22, bellW * 0.65, 0);
+    ctx.strokeStyle = `rgba(255,255,255,${this.opacity * 0.55})`;
+    ctx.lineWidth = 0.55;
+    ctx.stroke();
+
+    for (let i = 0; i < this.tentacles; i++) {
+      const t = i / Math.max(1, this.tentacles - 1);
+      const anchorX = -bellW * 0.68 + t * bellW * 1.36;
+      const anchorY = bellH * 0.06;
+      const length = this.size * this.lengths[i];
+      const sway = Math.sin(time * 0.004 + this.offsets[i] + this.phase) * this.size * 0.22;
+      const sway2 = Math.cos(time * 0.003 + this.offsets[i]) * this.size * 0.18;
+      const driftX = this.vx * 8;
+      const driftY = this.vy * 3;
+
+      ctx.beginPath();
+      ctx.moveTo(anchorX, anchorY);
+      ctx.bezierCurveTo(
+        anchorX + sway * 0.3 + driftX * 0.25,
+        anchorY + length * 0.24,
+        anchorX - sway * 0.5 + sway2 + driftX * 0.55,
+        anchorY + length * 0.62,
+        anchorX + sway + driftX,
+        anchorY + length + driftY
+      );
+      ctx.strokeStyle = `rgba(255,255,255,${this.opacity * 0.58})`;
+      ctx.lineWidth = 0.55;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+function resetScene() {
+  jellyfish = [];
+  elapsed = 0;
+  lastTime = 0;
+  clusterCount = 0;
+
+  current.x = 0;
+  current.y = 0;
+  current.targetX = 0;
+  current.targetY = 0;
+
+  mouse.active = false;
+  mouse.down = false;
+  mouse.lastTime = 0;
+
+  for (let i = 0; i < COUNT; i++) {
+    jellyfish.push(new Jellyfish());
+  }
+
+  countValue.textContent = COUNT;
+  clusterValue.textContent = "0";
+  currentValue.textContent = "0%";
+}
+
+function updateStats() {
+  let clustered = 0;
+
+  for (let i = 0; i < jellyfish.length; i++) {
+    for (let j = i + 1; j < jellyfish.length; j++) {
+      const a = jellyfish[i];
+      const b = jellyfish[j];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+
+      if (d < 85) {
+        clustered++;
+      }
+    }
+  }
+
+  clusterCount = clustered;
+
+  clusterValue.textContent = String(clusterCount);
+  countValue.textContent = String(jellyfish.length);
+
+  const strength = Math.hypot(current.x, current.y);
+  currentValue.textContent = Math.round(clamp(strength / 4, 0, 1) * 100) + "%";
+}
+
+function update(dt, time) {
+  const step = Math.min(dt * 60, 2);
+
+  current.targetX *= Math.pow(0.92, step);
+  current.targetY *= Math.pow(0.92, step);
+
+  const smoothing = 1 - Math.exp(-7 * dt);
+  current.x += (current.targetX - current.x) * smoothing;
+  current.y += (current.targetY - current.y) * smoothing;
+
+  for (const j of jellyfish) {
+    j.update(dt, time, jellyfish);
+  }
+
+  updateStats();
+}
+
+function drawBackground() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < 42; i++) {
+    const x = (i * 97.3) % W;
+    const y = (i * 61.7 + elapsed * 12) % H;
+    const alpha = 0.02 + (i % 5) * 0.005;
+
+    ctx.beginPath();
+    ctx.arc(x, y, 1.2 + (i % 3) * 0.35, 0, TAU);
+    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.fill();
+  }
+}
+
+function drawConnections() {
+  for (let i = 0; i < jellyfish.length; i++) {
+    for (let j = i + 1; j < jellyfish.length; j++) {
+      const a = jellyfish[i];
+      const b = jellyfish[j];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+
+      if (d < 92) {
+        const alpha = (1 - d / 92) * 0.08;
+
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+        ctx.lineWidth = 0.55;
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+function drawGatherField(time) {
+  if (!mouse.down || !mouse.active) return;
+
+  ctx.save();
+  ctx.translate(mouse.x, mouse.y);
+
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(
+      0,
+      0,
+      45 + i * 42 + Math.sin(time * 0.002 + i) * 4,
+      0,
+      TAU
+    );
+
+    ctx.strokeStyle = `rgba(255,255,255,${0.09 - i * 0.02})`;
+    ctx.lineWidth = 0.75;
+    ctx.setLineDash([4, 7]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.restore();
+}
+
+function render(time) {
+  drawBackground();
+
+  for (const j of jellyfish) {
+    j.drawTrail();
+  }
+
+  drawConnections();
+
+  for (const j of jellyfish) {
+    j.draw(time);
+  }
+
+  drawGatherField(time);
+}
+
+function animate(time) {
+  const dt = lastTime ? Math.min((time - lastTime) / 1000, 0.033) : 1 / 60;
+
+  lastTime = time;
+  elapsed += dt;
+
+  update(dt, time);
+  render(time);
+
+  requestAnimationFrame(animate);
+}
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+canvas.addEventListener("pointermove", e => {
+  const p = getPointer(e);
+  const now = performance.now();
+
+  if (mouse.active) {
+    const dt = Math.max(8, now - mouse.lastTime);
+    const dx = p.x - mouse.x;
+    const dy = p.y - mouse.y;
+
+    current.targetX = clamp(dx * 16 / dt * 0.14, -4, 4);
+    current.targetY = clamp(dy * 16 / dt * 0.12, -4, 4);
+  }
+
+  mouse.x = p.x;
+  mouse.y = p.y;
+  mouse.active = true;
+  mouse.lastTime = now;
+});
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+
+  const p = getPointer(e);
+  mouse.x = p.x;
+  mouse.y = p.y;
+  mouse.active = true;
+  mouse.down = true;
+  mouse.lastTime = performance.now();
+
+  canvas.setPointerCapture(e.pointerId);
+});
+
+function releasePointer() {
+  mouse.down = false;
+}
+
+canvas.addEventListener("pointerup", releasePointer);
+canvas.addEventListener("pointercancel", releasePointer);
+
+canvas.addEventListener("pointerleave", () => {
+  if (!mouse.down) {
+    mouse.active = false;
+    current.targetX = 0;
+    current.targetY = 0;
+  }
+});
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  const wasDown = mouse.down;
+  mouse.down = false;
+
+  render(performance.now());
+
+  const link = document.createElement("a");
+  link.download = "jellyfish-drift-" + Date.now() + ".png";
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+
+  mouse.down = wasDown;
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>

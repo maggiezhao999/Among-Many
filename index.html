@@ -1,0 +1,599 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Archive of Influence</title>
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: #050505;
+  color: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button, a {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.topbar,
+.hero-bottom,
+.archive-heading,
+.bottom-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+
+.topbar,
+.hero-bottom,
+.archive-heading {
+  font-size: 10px;
+  letter-spacing: 1.8px;
+}
+
+.muted {
+  color: #777;
+}
+
+
+.enter:hover {
+  color: #050505;
+  background: white;
+}
+
+.archive {
+  min-height: 100vh;
+  padding: 35px 42px 90px;
+  border-top: 1px solid #202020;
+}
+
+.archive-heading {
+  position: relative;
+  z-index: 2;
+}
+
+.archive-heading button {
+  background: transparent;
+  border: 1px solid #444;
+  padding: 10px 14px;
+  color: #aaa;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.archive-heading button:hover {
+  color: white;
+  border-color: white;
+}
+
+.archive-field {
+  position: relative;
+  width: 100%;
+  max-width: 1200px;
+  height: 1390px;
+  margin: 70px auto 0;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+#connections {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.archive-node {
+  position: absolute;
+  width: 165px;
+  min-height: 120px;
+  padding: 14px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(10,10,10,0.96);
+  color: white;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.archive-node:hover,
+.archive-node.dragging {
+  border-color: rgba(255,255,255,0.8);
+  background: #111;
+}
+
+.archive-node.dragging {
+  cursor: grabbing;
+  z-index: 20;
+}
+
+.node-number {
+  display: block;
+  color: #777;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+
+.node-visual {
+  height: 52px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.node-visual svg {
+  width: 84px;
+  height: 42px;
+  overflow: visible;
+}
+
+.node-name {
+  font-size: 12px;
+  letter-spacing: 1.7px;
+}
+
+.node-concept {
+  display: block;
+  margin-top: 5px;
+  color: #888;
+  font-size: 9px;
+  letter-spacing: 0.7px;
+}
+
+.bottom-bar {
+  border-top: 1px solid #222;
+  padding-top: 20px;
+  color: #777;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+}
+
+.hero {
+  position: relative;
+  height: 100vh;
+  min-height: 500px;
+  display: flex;
+  flex-direction: column;
+  padding: 35px 42px;
+}
+
+.hero-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 22px;
+}
+
+.hero h1 {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: clamp(48px, 8vw, 108px);
+  font-weight: 300;
+  letter-spacing: -0.055em;
+  line-height: 1.1;
+  margin: 0;
+}
+
+.hero p {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: clamp(11px, 1.2vw, 14px);
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: 0.035em;
+  line-height: 2;
+  color: #999;
+  margin: 0;
+  max-width: 480px;
+}
+
+.scroll-arrow {
+  position: absolute;
+  bottom: 38px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255,255,255,0.65);
+  text-decoration: none;
+  font-size: 30px;
+  font-weight: 200;
+  line-height: 1;
+  transition: color 0.3s;
+}
+
+.scroll-arrow span {
+  display: block;
+  animation: arrowFloat 2.2s ease-in-out infinite;
+}
+
+.scroll-arrow:hover {
+  color: white;
+}
+
+@keyframes arrowFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(9px);
+  }
+}
+
+@media(max-width: 760px) {
+  .hero {
+    padding: 22px;
+  }
+
+  .archive {
+    padding: 25px 22px 60px;
+  }
+
+  .archive-heading {
+    flex-wrap: wrap;
+  }
+
+  .archive-field {
+    height: auto;
+    overflow: visible;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 12px;
+    margin-top: 45px;
+  }
+
+  .archive-node {
+    position: relative !important;
+    width: 100%;
+    left: auto !important;
+    top: auto !important;
+    min-height: 125px;
+    cursor: pointer;
+  }
+
+  #connections {
+    display: none;
+  }
+
+  .bottom-bar {
+    margin-top: 60px;
+  }
+}
+
+@media(max-width: 380px) {
+  .archive-field {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<section class="hero">
+
+  <div class="topbar">
+    <span>INDIVIDUAL / COLLECTIVE</span>
+    <span class="muted">20 NATURAL PHENOMENON</span>
+  </div>
+
+  <div class="hero-center">
+    <h1>Among Many</h1>
+
+    <p>
+      The whole contains the individual,<br>
+      while the individual experiences the whole.
+    </p>
+  </div>
+
+  <a class="scroll-arrow" href="#archive" aria-label="Scroll to archive">
+    <span>↓</span>
+  </a>
+
+</section>
+
+<section class="archive" id="archive">
+  <div class="archive-heading">
+    <span>COLLECTION / 001—020</span>
+    <button id="restoreBtn">RESTORE ARRANGEMENT ↺</button>
+  </div>
+
+  <div class="archive-field" id="field">
+    <svg id="connections"></svg>
+  </div>
+
+  <div class="bottom-bar">
+    <span>ARCHIVE OF INFLUENCE</span>
+    <span>INDIVIDUAL & COLLECTIVE</span>
+  </div>
+</section>
+
+<script>
+const items = [
+  {name:"FLOCK",concept:"ALIGNMENT",slug:"flock"},
+  {name:"SNOW",concept:"ACCUMULATION",slug:"snow"},
+  {name:"SPIDER",concept:"CONNECTION",slug:"spider"},
+  {name:"RIPPLE",concept:"PROPAGATION",slug:"ripple"},
+  {name:"STAR",concept:"CONSTELLATION",slug:"star"},
+  {name:"BUBBLE",concept:"INTEGRATION",slug:"bubble"},
+  {name:"FIREFLY",concept:"SYNCHRONIZATION",slug:"firefly"},
+  {name:"ANT",concept:"COLLECTIVE INTELLIGENCE",slug:"ant"},
+  {name:"GLASS",concept:"FRAGMENTATION",slug:"glass"},
+  {name:"DANDELION",concept:"DISPERSAL",slug:"dandelion"},
+  {name:"DOMINO",concept:"CHAIN REACTION",slug:"domino"},
+  {name:"PENDULUM",concept:"RESONANCE",slug:"pendulum"},
+  {name:"SAND",concept:"REDISTRIBUTION",slug:"sand"},
+  {name:"WAVE",concept:"INTERFERENCE",slug:"wave"},
+  {name:"FISH",concept:"PROTECTION",slug:"fish"},
+  {name:"LEAF",concept:"COLLECTIVE MOVEMENT",slug:"leaf"},
+  {name:"JELLYFISH",concept:"DRIFT",slug:"jellyfish"},
+  {name:"MOTH",concept:"ATTRACTION",slug:"moth"},
+  {name:"FROST",concept:"CRYSTALLIZATION",slug:"frost"},
+  {name:"TREE",concept:"COMPETITION",slug:"tree"}
+];
+
+const positions = [
+  [7,30], [32,80], [72,30], [52,200],
+  [12,300], [78,270], [35,390], [63,450],
+  [5,540], [44,610], [78,650], [18,750],
+  [55,810], [7,950], [73,930], [34,1030],
+  [60,1150], [9,1220], [78,1220], [41,1280]
+];
+
+const pairs = [
+  [0,14],
+  [1,12],
+  [2,18],
+  [3,13],
+  [4,8],
+  [5,9],
+  [6,11],
+  [7,10],
+  [15,16],
+  [17,19]
+];
+
+const field = document.getElementById("field");
+const connections = document.getElementById("connections");
+const restoreBtn = document.getElementById("restoreBtn");
+
+let nodes = [];
+let drag = null;
+
+function iconSVG(index) {
+  let paths = "";
+
+  if ([0,14,17].includes(index)) {
+    for (let i = 0; i < 7; i++) {
+      const x = 13 + i * 10;
+      const y = 12 + Math.sin(i * 2.1) * 9;
+      paths += `<path d="M${x-5} ${y+3} L${x} ${y-1} L${x+5} ${y+3}"/>`;
+    }
+  } else if ([1,12,15].includes(index)) {
+    for (let i = 0; i < 35; i++) {
+      const x = 5 + (i * 31.7) % 75;
+      const y = 4 + (i * 13.7) % 32;
+      paths += `<circle cx="${x}" cy="${y}" r=".8" fill="white" stroke="none"/>`;
+    }
+  } else if ([3,5,13].includes(index)) {
+    for (let i = 1; i < 5; i++) {
+      paths += `<circle cx="42" cy="21" r="${i*8}"/>`;
+    }
+  } else if ([2,7,18,19].includes(index)) {
+    paths = `<path d="M42 37 L42 7 M42 20 L20 5 M42 20 L64 5 M42 27 L17 19 M42 27 L67 19 M42 32 L27 40 M42 32 L57 40"/>`;
+  } else if ([6,4,11].includes(index)) {
+    for (let i = 0; i < 8; i++) {
+      const x = 10 + (i * 23) % 66;
+      const y = 6 + (i * 17) % 30;
+      paths += `<circle cx="${x}" cy="${y}" r="2" fill="white" stroke="none"/>`;
+    }
+    paths += `<path d="M10 6 L33 23 L56 16 L75 35 M33 23 L20 40"/>`;
+  } else {
+    paths = `<path d="M5 30 Q20 0 40 22 T80 10 M5 38 Q26 13 44 31 T80 18"/>`;
+  }
+
+  return `<svg viewBox="0 0 84 44" fill="none" stroke="rgba(255,255,255,.7)" stroke-width=".8">${paths}</svg>`;
+}
+
+function initialPosition(index) {
+  const [percent, top] = positions[index];
+
+  return {
+    x: Math.max(0, Math.min(
+      field.clientWidth - 165,
+      field.clientWidth * percent / 100
+    )),
+    y: top
+  };
+}
+
+function createNodes() {
+  items.forEach((item, index) => {
+    const node = document.createElement("div");
+    node.className = "archive-node";
+
+    node.innerHTML = `
+      <span class="node-number">
+        ${String(index+1).padStart(3,"0")}
+      </span>
+      <div class="node-visual">${iconSVG(index)}</div>
+      <div class="node-name">${item.name}</div>
+      <span class="node-concept">${item.concept}</span>
+    `;
+
+    node.tabIndex = 0;
+    node.setAttribute("role", "link");
+    node.setAttribute("aria-label",
+      `Open ${item.name} — ${item.concept}`);
+
+    const pos = initialPosition(index);
+
+    node.style.left = pos.x + "px";
+    node.style.top = pos.y + "px";
+
+    node.dataset.x = pos.x;
+    node.dataset.y = pos.y;
+
+    node.addEventListener("pointerdown", e => {
+      if (window.innerWidth <= 760) return;
+      if (e.button !== 0) return;
+
+      drag = {
+        node,
+        startX: e.clientX,
+        startY: e.clientY,
+        originX: Number(node.dataset.x),
+        originY: Number(node.dataset.y),
+        moved: false
+      };
+
+      node.setPointerCapture(e.pointerId);
+    });
+
+    node.addEventListener("pointermove", e => {
+      if (!drag || drag.node !== node) return;
+
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+
+      if (Math.hypot(dx,dy) > 5) {
+        drag.moved = true;
+        node.classList.add("dragging");
+      }
+
+      if (!drag.moved) return;
+
+      const x = Math.max(0,Math.min(
+        field.clientWidth-node.offsetWidth,
+        drag.originX+dx
+      ));
+
+      const y = Math.max(0,Math.min(
+        field.clientHeight-node.offsetHeight,
+        drag.originY+dy
+      ));
+
+      node.dataset.x = x;
+      node.dataset.y = y;
+
+      node.style.left = x+"px";
+      node.style.top = y+"px";
+
+      drawConnections();
+    });
+
+    node.addEventListener("pointerup", () => {
+      if (!drag || drag.node !== node) return;
+
+      const moved = drag.moved;
+      drag = null;
+      node.classList.remove("dragging");
+
+      if (!moved) openItem(index);
+    });
+
+    node.addEventListener("pointercancel", () => {
+      drag = null;
+      node.classList.remove("dragging");
+    });
+
+    node.addEventListener("click", () => {
+      if (window.innerWidth <= 760) openItem(index);
+    });
+
+    node.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openItem(index);
+      }
+    });
+
+    field.appendChild(node);
+    nodes.push(node);
+  });
+
+  drawConnections();
+}
+
+function openItem(index) {
+  window.location.href = "./" + items[index].slug + "/index.html";
+}
+
+function centerOf(node) {
+  return {
+    x: Number(node.dataset.x) + node.offsetWidth/2,
+    y: Number(node.dataset.y) + node.offsetHeight/2
+  };
+}
+
+function drawConnections() {
+  connections.setAttribute(
+    "viewBox",
+    `0 0 ${field.clientWidth} ${field.clientHeight}`
+  );
+
+  connections.innerHTML = "";
+
+  for (const [a,b] of pairs) {
+    const p = centerOf(nodes[a]);
+    const q = centerOf(nodes[b]);
+
+    const line = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "line"
+    );
+
+    line.setAttribute("x1",p.x);
+    line.setAttribute("y1",p.y);
+    line.setAttribute("x2",q.x);
+    line.setAttribute("y2",q.y);
+    line.setAttribute("stroke","white");
+    line.setAttribute("stroke-opacity","0.12");
+    line.setAttribute("stroke-width","0.7");
+    line.setAttribute("stroke-dasharray","2 6");
+
+    connections.appendChild(line);
+  }
+}
+
+function restoreLayout() {
+  nodes.forEach((node,index) => {
+    const pos = initialPosition(index);
+
+    node.dataset.x = pos.x;
+    node.dataset.y = pos.y;
+
+    node.style.left = pos.x+"px";
+    node.style.top = pos.y+"px";
+  });
+
+  drawConnections();
+}
+
+restoreBtn.addEventListener("click", restoreLayout);
+
+window.addEventListener("resize", restoreLayout);
+
+createNodes();
+</script>
+</body>
+</html>

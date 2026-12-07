@@ -1,0 +1,585 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FROST — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  border: 1px solid #555;
+  color: white;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover {
+  background: white;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 28px;
+  left: 42px;
+  right: 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.instruction,
+.counter {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+}
+
+@media (max-width: 750px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  h1 {
+    font-size: 25px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .instruction,
+  .counter {
+    font-size: 9px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="canvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow"></div>
+    <h1>FROST</h1>
+  </div>
+
+  <div class="controls">
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <span class="instruction">
+    CLICK ON A BRANCH TO EXTEND
+  </span>
+  <span class="counter" id="counter">
+    BRANCHES / 000
+  </span>
+</footer>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+const counter = document.getElementById("counter");
+
+const TAU = Math.PI * 2;
+const MAX_SEGMENTS = 4200;
+
+let W, H, dpr;
+let segments = [];
+let core = { x: 0, y: 0 };
+let growthCount = 0;
+let hover = null;
+let lastFrame = 0;
+
+const pointer = {
+  x: 0,
+  y: 0,
+  active: false
+};
+
+function rand(min, max) {
+  return Math.random() * (max - min) + min;
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+function addSegment(x1, y1, x2, y2, start, speed, width, alpha) {
+  if (segments.length >= MAX_SEGMENTS) return null;
+
+  const length = Math.hypot(x2 - x1, y2 - y1);
+
+  if (length < 0.5) return null;
+
+  const segment = {
+    x1, y1, x2, y2,
+    start,
+    duration: length / speed,
+    width,
+    alpha,
+    length
+  };
+
+  segments.push(segment);
+  return segment;
+}
+
+function growCrystal(x, y, angle, length, depth, startTime, opacity = 1) {
+  if (segments.length > MAX_SEGMENTS - 65) return;
+
+  const steps = depth === 0 ? 3 : 4;
+  const stepLength = length / steps;
+  const speed = depth === 0 ? 85 : depth === 1 ? 100 : 120;
+  const width = depth === 0 ? 1.05 : depth === 1 ? 0.72 : 0.48;
+
+  let px = x;
+  let py = y;
+  let time = startTime;
+
+  const directionX = Math.cos(angle);
+  const directionY = Math.sin(angle);
+
+  for (let i = 0; i < steps; i++) {
+    const nx = px + directionX * stepLength;
+    const ny = py + directionY * stepLength;
+
+    const main = addSegment(
+      px, py, nx, ny,
+      time, speed, width, opacity
+    );
+
+    if (!main) return;
+
+    const endTime = time + main.duration;
+
+    if (depth < 2 && (i === 1 || i === steps - 1)) {
+      const childLength =
+        length * (depth === 0 ? 0.42 : 0.36);
+
+      const childOpacity =
+        opacity * (depth === 0 ? 0.85 : 0.72);
+
+      for (const side of [-1, 1]) {
+        growCrystal(
+          nx, ny,
+          angle + side * Math.PI / 3,
+          childLength,
+          depth + 1,
+          endTime,
+          childOpacity
+        );
+      }
+    }
+
+    px = nx;
+    py = ny;
+    time = endTime;
+  }
+}
+
+function resetScene() {
+  segments = [];
+  growthCount = 0;
+  hover = null;
+
+  core.x = W * 0.5;
+  core.y = H * 0.53;
+
+  const now = performance.now() / 1000;
+  const initialLength = Math.min(W, H) * 0.085;
+
+  for (let i = 0; i < 6; i++) {
+    const angle = i * TAU / 6 - Math.PI / 2;
+
+    growCrystal(
+      core.x,
+      core.y,
+      angle,
+      initialLength,
+      0,
+      now + 0.1
+    );
+  }
+
+  updateCounter();
+}
+
+function updateCounter() {
+  counter.textContent =
+    "BRANCHES / " +
+    String(growthCount).padStart(3, "0");
+}
+
+function visibleEnd(segment, time) {
+  const t = clamp(
+    (time - segment.start) / segment.duration,
+    0, 1
+  );
+
+  if (t <= 0) return null;
+
+  return {
+    x: segment.x1 + (segment.x2 - segment.x1) * t,
+    y: segment.y1 + (segment.y2 - segment.y1) * t
+  };
+}
+
+function closestPointOnSegment(x, y, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSquared = dx * dx + dy * dy;
+
+  if (lengthSquared < 0.0001) {
+    return {
+      x: ax,
+      y: ay,
+      t: 0,
+      distance: Math.hypot(x - ax, y - ay)
+    };
+  }
+
+  const t = clamp(
+    ((x - ax) * dx + (y - ay) * dy) / lengthSquared,
+    0, 1
+  );
+
+  const px = ax + dx * t;
+  const py = ay + dy * t;
+
+  return {
+    x: px,
+    y: py,
+    t,
+    distance: Math.hypot(x - px, y - py)
+  };
+}
+
+function findBranch(x, y, time) {
+  let nearest = null;
+  let bestDistance = 22;
+
+  for (const segment of segments) {
+    const end = visibleEnd(segment, time);
+    if (!end) continue;
+
+    const closest = closestPointOnSegment(
+      x, y,
+      segment.x1, segment.y1,
+      end.x, end.y
+    );
+
+    if (closest.distance < bestDistance) {
+      bestDistance = closest.distance;
+
+      nearest = {
+        x: closest.x,
+        y: closest.y,
+        t: closest.t,
+        segment,
+        distance: closest.distance
+      };
+    }
+  }
+
+  return nearest;
+}
+
+function extendBranch(hit, time) {
+  if (!hit || segments.length > MAX_SEGMENTS - 120) return;
+
+  const segment = hit.segment;
+
+  const parentAngle = Math.atan2(
+    segment.y2 - segment.y1,
+    segment.x2 - segment.x1
+  );
+
+  const nearEnd = hit.t > 0.83;
+  const length = nearEnd ? rand(75, 112) : rand(55, 90);
+
+  if (nearEnd) {
+    growCrystal(
+      hit.x,
+      hit.y,
+      parentAngle,
+      length,
+      0,
+      time
+    );
+
+    for (const side of [-1, 1]) {
+      growCrystal(
+        hit.x,
+        hit.y,
+        parentAngle + side * Math.PI / 3,
+        length * 0.53,
+        1,
+        time + 0.12,
+        0.75
+      );
+    }
+  } else {
+    for (const side of [-1, 1]) {
+      growCrystal(
+        hit.x,
+        hit.y,
+        parentAngle + side * Math.PI / 3,
+        length,
+        0,
+        time
+      );
+    }
+  }
+
+  growthCount++;
+  updateCounter();
+}
+
+function drawBackground() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawCore() {
+  const radius = 5;
+
+  ctx.beginPath();
+
+  for (let i = 0; i < 6; i++) {
+    const angle = i * TAU / 6 - Math.PI / 2;
+
+    const x = core.x + Math.cos(angle) * radius;
+    const y = core.y + Math.sin(angle) * radius;
+
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+
+  ctx.closePath();
+
+  ctx.strokeStyle = "rgba(255,255,255,0.9)";
+  ctx.lineWidth = 0.85;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(core.x, core.y, 1.4, 0, TAU);
+  ctx.fillStyle = "white";
+  ctx.fill();
+}
+
+function drawCrystals(time) {
+  for (const segment of segments) {
+    const end = visibleEnd(segment, time);
+    if (!end) continue;
+
+    ctx.beginPath();
+    ctx.moveTo(segment.x1, segment.y1);
+    ctx.lineTo(end.x, end.y);
+
+    ctx.strokeStyle =
+      `rgba(255,255,255,${segment.alpha})`;
+
+    ctx.lineWidth = segment.width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "miter";
+    ctx.stroke();
+  }
+}
+
+function drawHover() {
+  if (!hover) return;
+
+  ctx.beginPath();
+  ctx.arc(hover.x, hover.y, 7, 0, TAU);
+
+  ctx.strokeStyle = "rgba(255,255,255,0.6)";
+  ctx.lineWidth = 0.7;
+  ctx.setLineDash([2, 3]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.beginPath();
+  ctx.arc(hover.x, hover.y, 1.8, 0, TAU);
+  ctx.fillStyle = "white";
+  ctx.fill();
+}
+
+function render(time = performance.now() / 1000, showHover = true) {
+  drawBackground();
+  drawCrystals(time);
+  drawCore();
+
+  if (showHover) drawHover();
+}
+
+function animate() {
+  const time = performance.now() / 1000;
+
+  if (pointer.active && segments.length < MAX_SEGMENTS) {
+    hover = findBranch(pointer.x, pointer.y, time);
+  } else {
+    hover = null;
+  }
+
+  render(time);
+  requestAnimationFrame(animate);
+}
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+canvas.addEventListener("pointermove", e => {
+  const p = getPointer(e);
+
+  pointer.x = p.x;
+  pointer.y = p.y;
+  pointer.active = true;
+});
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+
+  const p = getPointer(e);
+  const time = performance.now() / 1000;
+
+  pointer.x = p.x;
+  pointer.y = p.y;
+  pointer.active = true;
+
+  const hit = findBranch(p.x, p.y, time);
+
+  if (hit) {
+    extendBranch(hit, time);
+  }
+});
+
+canvas.addEventListener("pointerleave", () => {
+  pointer.active = false;
+  hover = null;
+});
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  render(performance.now() / 1000, false);
+
+  const link = document.createElement("a");
+
+  link.download =
+    "frost-crystallization-" + Date.now() + ".png";
+
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>

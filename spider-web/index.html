@@ -1,0 +1,500 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPIDER — Archive of Influence</title>
+
+<style>
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  font-size: 10px;
+  color: #888;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  font-weight: 400;
+  font-size: clamp(25px, 3.5vw, 46px);
+  letter-spacing: 0.09em;
+  margin: 0 0 14px;
+}
+
+.description {
+  color: #999;
+  font-size: 12px;
+  line-height: 1.8;
+  max-width: 440px;
+}
+
+.controls {
+  display: flex;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  color: white;
+  border: 1px solid #555;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: white;
+  color: black;
+}
+
+footer {
+  position: fixed;
+  bottom: 30px;
+  left: 42px;
+  right: 42px;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+  color: #777;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+}
+
+#counter {
+  color: #ccc;
+}
+
+@media(max-width:700px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+    gap: 18px;
+  }
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+  h1 { font-size: 25px; }
+  .description { font-size: 11px; }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="webCanvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow"></div>
+    <h1>SPIDER</h1>
+    <div class="description">
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <span>HOLD + DRAG</span>
+  <span id="counter"></span>
+</footer>
+
+<script>
+const canvas = document.getElementById("webCanvas");
+const ctx = canvas.getContext("2d");
+
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+const counter = document.getElementById("counter");
+
+let W, H, dpr;
+let threads = [];
+let nodes = [];
+let scaffold = [];
+let drawing = false;
+let currentThread = null;
+let threadCount = 0;
+let lastTime = 0;
+
+const spider = {
+  x: 0,
+  y: 0,
+  targetX: 0,
+  targetY: 0,
+  angle: 0,
+  legPhase: 0
+};
+
+// ---------- CANVAS ----------
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+window.addEventListener("resize", resize);
+
+// ---------- INITIAL WEB ----------
+
+function resetScene() {
+  threads = [];
+  nodes = [];
+  scaffold = [];
+  threadCount = 0;
+
+  const cx = W * 0.54;
+  const cy = H * 0.53;
+  const radius = Math.min(W * 0.33, H * 0.34, 270);
+  const spokes = 9;
+
+  spider.x = cx;
+  spider.y = cy;
+  spider.targetX = cx;
+  spider.targetY = cy;
+
+  // Create radial support threads
+  for (let i = 0; i < spokes; i++) {
+    const angle = i / spokes * Math.PI * 2;
+
+    const end = {
+      x: cx + Math.cos(angle) * radius,
+      y: cy + Math.sin(angle) * radius
+    };
+
+    scaffold.push([
+      { x: cx, y: cy },
+      end
+    ]);
+
+    nodes.push(end);
+  }
+
+  nodes.push({ x: cx, y: cy });
+
+  // Add some incomplete spiral segments
+  for (let ring = 1; ring <= 3; ring++) {
+    const r = radius * (ring / 4.5);
+    const points = [];
+
+    const start = ring * 0.5;
+    const end = start + Math.PI * (1.0 + ring * 0.2);
+
+    for (let a = start; a <= end; a += 0.08) {
+      points.push({
+        x: cx + Math.cos(a) * r,
+        y: cy + Math.sin(a) * r
+      });
+    }
+
+    scaffold.push(points);
+  }
+
+  updateCounter();
+}
+
+resetBtn.addEventListener("click", () => {
+  drawing = false;
+  currentThread = null;
+  resetScene();
+});
+
+// ---------- POINTER INPUT ----------
+
+function positionFromEvent(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.button !== 0 && e.pointerType === "mouse") return;
+
+  const p = positionFromEvent(e);
+
+  canvas.setPointerCapture(e.pointerId);
+
+  drawing = true;
+  spider.targetX = p.x;
+  spider.targetY = p.y;
+
+  // A new silk strand starts at the spider
+  currentThread = [
+    { x: spider.x, y: spider.y }
+  ];
+
+  threads.push(currentThread);
+  threadCount++;
+  updateCounter();
+});
+
+canvas.addEventListener("pointermove", e => {
+  if (!drawing) return;
+
+  const p = positionFromEvent(e);
+  spider.targetX = p.x;
+  spider.targetY = p.y;
+});
+
+function finishThread() {
+  if (!drawing) return;
+
+  drawing = false;
+
+  if (currentThread && currentThread.length > 1) {
+    const end = currentThread[currentThread.length - 1];
+    nodes.push({ ...end });
+
+    connectNearby(end);
+  }
+
+  currentThread = null;
+  spider.targetX = spider.x;
+  spider.targetY = spider.y;
+}
+
+canvas.addEventListener("pointerup", finishThread);
+canvas.addEventListener("pointercancel", finishThread);
+
+// ---------- CONNECTIONS ----------
+
+function connectNearby(point) {
+  const nearby = nodes
+    .filter(n => n !== point)
+    .map(n => ({
+      node: n,
+      distance: Math.hypot(n.x - point.x, n.y - point.y)
+    }))
+    .filter(item => item.distance > 4 && item.distance < 105)
+    .sort((a, b) => a.distance - b.distance);
+
+  // Silken bridges to nearby anchors
+  for (const item of nearby.slice(0, 2)) {
+    threads.push([
+      { ...point },
+      { ...item.node }
+    ]);
+  }
+}
+
+// ---------- SPIDER MOVEMENT ----------
+
+function updateSpider(dt) {
+  if (!drawing) return;
+
+  const dx = spider.targetX - spider.x;
+  const dy = spider.targetY - spider.y;
+  const dist = Math.hypot(dx, dy);
+
+  if (dist > 0.5) {
+    const step = Math.min(dist, 380 * dt);
+
+    spider.angle = Math.atan2(dy, dx);
+    spider.x += dx / dist * step;
+    spider.y += dy / dist * step;
+    spider.legPhase += dt * 16;
+
+    if (currentThread) {
+      const last = currentThread[currentThread.length - 1];
+      const d = Math.hypot(spider.x-last.x, spider.y-last.y);
+
+      if (d > 5) {
+        currentThread.push({
+          x: spider.x,
+          y: spider.y
+        });
+      }
+    }
+  }
+}
+
+// ---------- RENDERING ----------
+
+function drawLine(points, alpha, lineWidth) {
+  if (points.length < 2) return;
+
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+
+  for (let i = 1; i < points.length; i++) {
+    ctx.lineTo(points[i].x, points[i].y);
+  }
+
+  ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+  ctx.lineWidth = lineWidth;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.stroke();
+}
+
+function drawWeb() {
+  // Thin support structure
+  for (const line of scaffold) {
+    drawLine(line, 0.16, 0.65);
+  }
+
+  // Viewer-created strands
+  for (const thread of threads) {
+    drawLine(thread, 0.65, 0.8);
+  }
+
+  // Tiny points where strands meet
+  for (const node of nodes) {
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, 1.1, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    ctx.fill();
+  }
+
+  // Highlight spider's current connection
+  if (drawing && currentThread) {
+    const last = currentThread[currentThread.length - 1];
+
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(spider.x, spider.y);
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  }
+}
+
+function drawSpider(time) {
+  ctx.save();
+  ctx.translate(spider.x, spider.y);
+  ctx.rotate(spider.angle + Math.PI / 2);
+
+  const walk = drawing
+    ? Math.sin(spider.legPhase) * 2.5
+    : Math.sin(time * 0.0015) * 0.5;
+
+  // Eight delicate legs
+  ctx.strokeStyle = "rgba(255,255,255,0.9)";
+  ctx.lineWidth = 1.05;
+  ctx.lineCap = "round";
+
+  for (let side of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      const y = -7 + i * 4.2;
+      const bend = (i % 2 === 0 ? walk : -walk);
+
+      ctx.beginPath();
+      ctx.moveTo(side * 2, y);
+      ctx.lineTo(side * (10 + i), y - 5 + bend);
+      ctx.lineTo(side * (16 + i), y + 4 + bend);
+      ctx.stroke();
+    }
+  }
+
+  // Abdomen
+  ctx.beginPath();
+  ctx.ellipse(0, 5, 5, 7, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "white";
+  ctx.fill();
+
+  // Head
+  ctx.beginPath();
+  ctx.arc(0, -5, 3.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function updateCounter() {
+  counter.textContent =
+    "THREADS / " + String(threadCount).padStart(3, "0");
+}
+
+// ---------- ANIMATION ----------
+
+function animate(time) {
+  const dt = Math.min(
+    (time - (lastTime || time)) / 1000,
+    0.04
+  );
+
+  lastTime = time;
+
+  // Opaque black background, not faded trails
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+
+  updateSpider(dt);
+  drawWeb();
+  drawSpider(time);
+
+  requestAnimationFrame(animate);
+}
+
+// ---------- EXPORT IMAGE ----------
+
+saveBtn.addEventListener("click", () => {
+  // Capture just the image canvas,
+  // without buttons or page text.
+  const link = document.createElement("a");
+  link.download = "spider-web-trace.png";
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+});
+
+// START
+
+resize();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>

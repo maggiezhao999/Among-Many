@@ -1,0 +1,375 @@
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.app {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  position: relative;
+  overflow: hidden;
+}
+
+/* HEADER */
+
+header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+
+  padding: 34px 45px;
+
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+
+  z-index: 10;
+  pointer-events: none;
+}
+
+.brand, .header-right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  font-size: 11px;
+  letter-spacing: 1.5px;
+}
+
+.header-right {
+  text-align: right;
+}
+
+.subtitle {
+  color: #777;
+}
+
+.live-indicator {
+  color: #999;
+  font-size: 9px;
+}
+
+/* MAIN CANVAS */
+
+main {
+  position: absolute;
+  inset: 0;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+/* INTRO */
+
+.intro {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+
+  width: 90%;
+  text-align: center;
+  z-index: 5;
+
+  transition: opacity 0.6s;
+}
+
+.intro h1 {
+  font-size: clamp(32px, 5vw, 68px);
+  font-weight: 400;
+  letter-spacing: 0.12em;
+
+  margin: 0 0 20px;
+}
+
+.intro p {
+  color: #aaa;
+  font-size: 12px;
+  letter-spacing: 1px;
+  line-height: 1.8;
+}
+
+#startBtn {
+  margin-top: 36px;
+  padding: 14px 22px;
+
+  color: white;
+  background: transparent;
+  border: 1px solid #666;
+
+  font-size: 10px;
+  letter-spacing: 2px;
+
+  transition: 0.3s;
+}
+
+#startBtn:hover {
+  background: white;
+  color: black;
+}
+
+.intro.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* STATS */
+
+.stats {
+  position: absolute;
+  top: 115px;
+  left: 45px;
+
+  display: flex;
+  flex-direction: column;
+  gap: 25px;
+
+  z-index: 5;
+  pointer-events: none;
+
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+
+.stats.visible {
+  opacity: 1;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-label {
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  color: #777;
+}
+
+.stat-value {
+  font-size: 24px;
+  font-weight: 300;
+  letter-spacing: 1px;
+}
+
+/* INSTRUCTIONS */
+
+.instructions {
+  position: absolute;
+  bottom: 110px;
+  left: 50%;
+  transform: translateX(-50%);
+
+  color: #777;
+  font-size: 10px;
+  letter-spacing: 1.8px;
+
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* FOOTER */
+
+footer {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+
+  padding: 35px 45px;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  z-index: 10;
+}
+
+.controls, .actions {
+  display: flex;
+  align-items: center;
+  gap: 25px;
+}
+
+.control-label {
+  color: #666;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+footer button {
+  border: none;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+
+  color: #777;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+
+  padding: 0 0 8px;
+  transition: 0.25s;
+}
+
+footer button:hover {
+  color: white;
+}
+
+footer button.active {
+  color: white;
+  border-bottom-color: white;
+}
+
+#saveBtn {
+  color: white;
+}
+
+/* ARCHIVE PANEL */
+
+.record-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+
+  height: 100%;
+  width: min(440px, 100%);
+
+  background: #111;
+  border-left: 1px solid #333;
+
+  padding: 75px 42px 40px;
+
+  z-index: 30;
+
+  transform: translateX(101%);
+  transition: transform 0.5s ease;
+
+  overflow-y: auto;
+}
+
+.record-panel.open {
+  transform: translateX(0);
+}
+
+.close-btn {
+  position: absolute;
+  top: 28px;
+  right: 35px;
+
+  background: none;
+  border: none;
+  color: white;
+
+  font-size: 26px;
+  font-weight: 300;
+}
+
+.panel-label {
+  color: #777;
+  font-size: 10px;
+  letter-spacing: 2px;
+}
+
+.record-panel h2 {
+  margin: 35px 0 45px;
+  font-size: 32px;
+  font-weight: 400;
+  letter-spacing: 2px;
+}
+
+.record-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  margin-bottom: 32px;
+}
+
+.record-item .label {
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  color: #777;
+}
+
+.record-item .value {
+  font-size: 23px;
+  color: white;
+}
+
+.record-description {
+  margin-top: 40px;
+
+  font-size: 13px;
+  color: #aaa;
+  line-height: 2;
+}
+
+.record-footer {
+  margin-top: 65px;
+  border-top: 1px solid #333;
+  padding-top: 25px;
+
+  font-size: 9px;
+  color: #777;
+  letter-spacing: 1.5px;
+}
+
+@media (max-width: 700px) {
+  header, footer {
+    padding: 22px;
+  }
+
+  .header-right {
+    display: none;
+  }
+
+  .stats {
+    left: 22px;
+    top: 100px;
+    gap: 14px;
+  }
+
+  .stat-value {
+    font-size: 18px;
+  }
+
+  .control-label, .instructions {
+    display: none;
+  }
+
+  .controls, .actions {
+    gap: 12px;
+  }
+
+  footer button {
+    font-size: 9px;
+  }
+
+  .record-panel {
+    padding: 75px 25px 30px;
+  }
+}

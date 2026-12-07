@@ -1,0 +1,811 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ANT — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0 0 14px;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.description {
+  font-size: 12px;
+  color: #999;
+  line-height: 1.9;
+  max-width: 440px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  border: 1px solid #555;
+  color: #fff;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.3px;
+  cursor: pointer;
+  transition: .25s;
+}
+
+button:hover,
+button.active {
+  background: #fff;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 30px;
+  left: 42px;
+  right: 42px;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+  pointer-events: none;
+}
+
+.instruction {
+  color: #777;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+}
+
+.stats {
+  display: flex;
+  gap: 30px;
+  text-align: right;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-label {
+  color: #777;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.stat-value {
+  color: white;
+  font-size: 20px;
+  font-weight: 300;
+}
+
+@media(max-width:700px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  .description {
+    font-size: 11px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .stats {
+    gap: 12px;
+  }
+
+  .stat-value {
+    font-size: 16px;
+  }
+
+  .instruction {
+    max-width: 130px;
+    line-height: 1.8;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="antCanvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow">
+    </div>
+
+    <h1>ANT</h1>
+
+    <div class="description">
+    
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="trailsBtn" class="active">HIDE TRAILS</button>
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <div class="instruction">
+    HOLD + DRAG TO LEAVE A TRAIL
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-label">ANTS</span>
+      <span class="stat-value" id="antCount">90</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">FOOD COLLECTED</span>
+      <span class="stat-value" id="foodCount">0</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">ACTIVE TRAILS</span>
+      <span class="stat-value" id="trailCount">0</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+// ==================================
+// SETUP
+// ==================================
+
+const canvas = document.getElementById("antCanvas");
+const ctx = canvas.getContext("2d");
+
+const trailsBtn = document.getElementById("trailsBtn");
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+
+const antCountEl = document.getElementById("antCount");
+const foodCountEl = document.getElementById("foodCount");
+const trailCountEl = document.getElementById("trailCount");
+
+const TAU = Math.PI * 2;
+
+const SETTINGS = {
+  antCount: 90,
+  speed: 1.35,
+  cellSize: 9,
+  evaporation: 0.997,
+  maxTrail: 100,
+  sensorDistance: 21,
+  sensorAngle: 0.55,
+  turnSpeed: 0.11
+};
+
+let W, H, dpr;
+let ants = [];
+let foodSources = [];
+let nest;
+
+let cols = 0;
+let rows = 0;
+let pheromones;
+
+let foodCollected = 0;
+let showTrails = true;
+let drawing = false;
+let lastPointer = null;
+let lastTime = 0;
+let frameCount = 0;
+let activeCells = 0;
+
+// ==================================
+// CANVAS
+// ==================================
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+window.addEventListener("resize", resize);
+
+// ==================================
+// PHEROMONE FIELD
+// ==================================
+
+function createField() {
+  cols = Math.ceil(W / SETTINGS.cellSize);
+  rows = Math.ceil(H / SETTINGS.cellSize);
+
+  pheromones = new Float32Array(cols * rows);
+}
+
+function cellIndex(x, y) {
+  const col = Math.floor(x / SETTINGS.cellSize);
+  const row = Math.floor(y / SETTINGS.cellSize);
+
+  if (
+    col < 0 || col >= cols ||
+    row < 0 || row >= rows
+  ) return -1;
+
+  return row * cols + col;
+}
+
+function deposit(x, y, amount) {
+  const index = cellIndex(x, y);
+  if (index < 0) return;
+
+  pheromones[index] = Math.min(
+    SETTINGS.maxTrail,
+    pheromones[index] + amount
+  );
+}
+
+function sample(x, y) {
+  const index = cellIndex(x, y);
+  return index < 0 ? 0 : pheromones[index];
+}
+
+function paintTrail(x, y) {
+  // Soft circular brush
+  for (let ox = -18; ox <= 18; ox += 8) {
+    for (let oy = -18; oy <= 18; oy += 8) {
+      const distance = Math.hypot(ox, oy);
+
+      if (distance < 20) {
+        deposit(
+          x + ox,
+          y + oy,
+          12 * (1 - distance / 25)
+        );
+      }
+    }
+  }
+}
+
+function evaporate() {
+  activeCells = 0;
+
+  for (let i = 0; i < pheromones.length; i++) {
+    pheromones[i] *= SETTINGS.evaporation;
+
+    if (pheromones[i] < 0.08) {
+      pheromones[i] = 0;
+    }
+
+    if (pheromones[i] > 2) {
+      activeCells++;
+    }
+  }
+}
+
+// ==================================
+// ANT CLASS
+// ==================================
+
+class Ant {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.x = nest.x + (Math.random() - 0.5) * 24;
+    this.y = nest.y + (Math.random() - 0.5) * 24;
+
+    this.angle = Math.random() * TAU;
+    this.carrying = false;
+
+    this.speed = SETTINGS.speed *
+      (0.8 + Math.random() * 0.4);
+
+    this.wiggle = Math.random() * TAU;
+  }
+
+  sensor(angleOffset) {
+    const angle = this.angle + angleOffset;
+
+    const x = this.x +
+      Math.cos(angle) * SETTINGS.sensorDistance;
+
+    const y = this.y +
+      Math.sin(angle) * SETTINGS.sensorDistance;
+
+    return sample(x, y);
+  }
+
+  update(dt, time) {
+    const step = Math.min(dt * 60, 2);
+
+    if (this.carrying) {
+      this.returnToNest(step);
+    } else {
+      this.searchForFood(step, time);
+    }
+
+    this.x += Math.cos(this.angle) * this.speed * step;
+    this.y += Math.sin(this.angle) * this.speed * step;
+
+    // Keep ants inside the canvas
+    const margin = 8;
+
+    if (
+      this.x < margin || this.x > W - margin ||
+      this.y < margin || this.y > H - margin
+    ) {
+      this.x = Math.max(margin, Math.min(W - margin, this.x));
+      this.y = Math.max(margin, Math.min(H - margin, this.y));
+
+      this.angle += Math.PI * (0.8 + Math.random() * 0.4);
+    }
+
+    this.wiggle += 0.2 * step;
+  }
+
+  searchForFood(step, time) {
+    // Three forward-looking sensors
+    const left = this.sensor(-SETTINGS.sensorAngle);
+    const center = this.sensor(0);
+    const right = this.sensor(SETTINGS.sensorAngle);
+
+    const turn = SETTINGS.turnSpeed * step;
+
+    if (center < left || center < right) {
+      if (left > right) {
+        this.angle -= turn;
+      } else if (right > left) {
+        this.angle += turn;
+      } else {
+        this.angle += (Math.random() - 0.5) * turn;
+      }
+    }
+
+    // Natural exploration
+    this.angle +=
+      Math.sin(time * 0.002 + this.wiggle) * 0.025 * step;
+
+    this.angle += (Math.random() - 0.5) * 0.075 * step;
+
+    // Attraction to nearby food
+    for (const food of foodSources) {
+      const dx = food.x - this.x;
+      const dy = food.y - this.y;
+      const distance = Math.hypot(dx, dy);
+
+      if (distance < 105) {
+        const targetAngle = Math.atan2(dy, dx);
+        this.turnToward(targetAngle, 0.11 * step);
+      }
+
+      if (distance < food.r + 4) {
+        this.carrying = true;
+        this.angle += Math.PI;
+
+        deposit(this.x, this.y, 40);
+        break;
+      }
+    }
+  }
+
+  returnToNest(step) {
+    const dx = nest.x - this.x;
+    const dy = nest.y - this.y;
+    const distance = Math.hypot(dx, dy);
+
+    const targetAngle = Math.atan2(dy, dx);
+
+    this.turnToward(targetAngle, 0.16 * step);
+
+    // Returners strengthen the shared trail.
+    deposit(this.x, this.y, 4 * step);
+
+    if (distance < nest.r + 6) {
+      this.carrying = false;
+      foodCollected++;
+
+      // Return to exploring
+      this.angle += Math.PI;
+    }
+  }
+
+  turnToward(target, strength) {
+    const difference = Math.atan2(
+      Math.sin(target - this.angle),
+      Math.cos(target - this.angle)
+    );
+
+    this.angle += difference * Math.min(strength, 1);
+  }
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle);
+
+    ctx.fillStyle = this.carrying
+      ? "#ffffff"
+      : "rgba(255,255,255,0.76)";
+
+    // Abdomen
+    ctx.beginPath();
+    ctx.ellipse(-3, 0, 3.2, 2, 0, 0, TAU);
+    ctx.fill();
+
+    // Thorax
+    ctx.beginPath();
+    ctx.arc(1.5, 0, 1.6, 0, TAU);
+    ctx.fill();
+
+    // Head
+    ctx.beginPath();
+    ctx.arc(5, 0, 2, 0, TAU);
+    ctx.fill();
+
+    // Legs
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 0.65;
+
+    for (let i = -1; i <= 1; i++) {
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(i * 2, side);
+        ctx.lineTo(
+          i * 2 - 2,
+          side * (4 + Math.sin(this.wiggle + i) * 0.7)
+        );
+        ctx.stroke();
+      }
+    }
+
+    // Food carried as a white dot
+    if (this.carrying) {
+      ctx.beginPath();
+      ctx.arc(9, 0, 2.1, 0, TAU);
+      ctx.fillStyle = "white";
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
+// ==================================
+// INITIAL SCENE
+// ==================================
+
+function resetScene() {
+  createField();
+
+  nest = {
+    x: W * 0.22,
+    y: H * 0.55,
+    r: 23
+  };
+
+  foodSources = [
+    { x: W * 0.75, y: H * 0.28, r: 15 },
+    { x: W * 0.83, y: H * 0.69, r: 19 },
+    { x: W * 0.56, y: H * 0.78, r: 12 }
+  ];
+
+  ants = [];
+
+  for (let i = 0; i < SETTINGS.antCount; i++) {
+    ants.push(new Ant());
+  }
+
+  foodCollected = 0;
+  activeCells = 0;
+  drawing = false;
+  lastPointer = null;
+  lastTime = 0;
+
+  foodCountEl.textContent = "0";
+  trailCountEl.textContent = "0";
+  antCountEl.textContent = ants.length;
+}
+
+// ==================================
+// POINTER — DRAW PHEROMONE
+// ==================================
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+
+  drawing = true;
+
+  const p = getPointer(e);
+  lastPointer = p;
+
+  paintTrail(p.x, p.y);
+
+  canvas.setPointerCapture(e.pointerId);
+});
+
+canvas.addEventListener("pointermove", e => {
+  if (!drawing) return;
+
+  const p = getPointer(e);
+
+  if (lastPointer) {
+    const dx = p.x - lastPointer.x;
+    const dy = p.y - lastPointer.y;
+
+    const distance = Math.hypot(dx, dy);
+    const steps = Math.max(1, Math.ceil(distance / 8));
+
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+
+      paintTrail(
+        lastPointer.x + dx * t,
+        lastPointer.y + dy * t
+      );
+    }
+  }
+
+  lastPointer = p;
+});
+
+function stopDrawing() {
+  drawing = false;
+  lastPointer = null;
+}
+
+canvas.addEventListener("pointerup", stopDrawing);
+canvas.addEventListener("pointercancel", stopDrawing);
+
+// ==================================
+// DRAW PHEROMONE TRAILS
+// ==================================
+
+function drawPheromones() {
+  if (!showTrails) return;
+
+  const size = SETTINGS.cellSize;
+
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const value = pheromones[row * cols + col];
+
+      if (value < 0.5) continue;
+
+      const alpha = Math.min(0.42, value / 180);
+
+      ctx.fillStyle =
+        `rgba(255,255,255,${alpha})`;
+
+      ctx.fillRect(
+        col * size + 1,
+        row * size + 1,
+        size - 2,
+        size - 2
+      );
+    }
+  }
+}
+
+// ==================================
+// DRAW NEST & FOOD
+// ==================================
+
+function drawEnvironment() {
+  // Nest
+  ctx.beginPath();
+  ctx.arc(nest.x, nest.y, nest.r, 0, TAU);
+
+  ctx.strokeStyle = "rgba(255,255,255,0.65)";
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(nest.x, nest.y, 5, 0, TAU);
+  ctx.fillStyle = "white";
+  ctx.fill();
+
+  ctx.fillStyle = "rgba(255,255,255,0.65)";
+  ctx.font = "10px Arial";
+  ctx.fillText(
+    "NEST",
+    nest.x - 15,
+    nest.y + nest.r + 20
+  );
+
+  // Food sources
+  foodSources.forEach((food, index) => {
+    ctx.beginPath();
+    ctx.arc(food.x, food.y, food.r, 0, TAU);
+
+    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.setLineDash([3, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Individual food particles
+    for (let i = 0; i < 7; i++) {
+      const angle = i * 2.4 + index;
+      const r = food.r * Math.sqrt((i + 1) / 9);
+
+      const x = food.x + Math.cos(angle) * r;
+      const y = food.y + Math.sin(angle) * r;
+
+      ctx.beginPath();
+      ctx.arc(x, y, 1.8, 0, TAU);
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.fill();
+    }
+
+    ctx.fillStyle = "rgba(255,255,255,0.5)";
+    ctx.font = "9px Arial";
+    ctx.fillText(
+      "FOOD " + String(index + 1).padStart(2, "0"),
+      food.x - 19,
+      food.y + food.r + 17
+    );
+  });
+}
+
+// ==================================
+// ANIMATION
+// ==================================
+
+function renderScene() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+
+  drawPheromones();
+  drawEnvironment();
+
+  for (const ant of ants) {
+    ant.draw();
+  }
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min((time - lastTime) / 1000, 0.033)
+    : 1 / 60;
+
+  lastTime = time;
+  frameCount++;
+
+  for (const ant of ants) {
+    ant.update(dt, time);
+  }
+
+  // Evaporate regularly
+  if (frameCount % 3 === 0) {
+    evaporate();
+
+    foodCountEl.textContent = foodCollected;
+    trailCountEl.textContent = activeCells;
+  }
+
+  renderScene();
+
+  requestAnimationFrame(animate);
+}
+
+// ==================================
+// CONTROLS
+// ==================================
+
+trailsBtn.addEventListener("click", () => {
+  showTrails = !showTrails;
+
+  trailsBtn.textContent =
+    showTrails ? "HIDE TRAILS" : "SHOW TRAILS";
+
+  trailsBtn.classList.toggle("active", showTrails);
+});
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  // Export the colony and its trails.
+  const previous = showTrails;
+  showTrails = true;
+
+  renderScene();
+
+  const link = document.createElement("a");
+  link.download = "ant-colony-trace-" + Date.now() + ".png";
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+
+  showTrails = previous;
+});
+
+// ==================================
+// START
+// ==================================
+
+resize();
+requestAnimationFrame(animate);
+
+</script>
+</body>
+</html>

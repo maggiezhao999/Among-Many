@@ -1,0 +1,643 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SAND — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  border: 1px solid #555;
+  color: white;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover {
+  background: white;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 28px;
+  left: 42px;
+  right: 42px;
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.instruction,
+.counter {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+}
+
+@media (max-width: 700px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  h1 {
+    font-size: 25px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .instruction,
+  .counter {
+    font-size: 9px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="canvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow"></div>
+    <h1>SAND </h1>
+  </div>
+
+  <div class="controls">
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <span class="instruction">DRAG ACROSS THE SAND</span>
+  <span class="counter" id="counter">DISPLACEMENT / 0000</span>
+</footer>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+const counter = document.getElementById("counter");
+
+let W, H, dpr;
+let heights = [];
+let grains = [];
+let particles = [];
+let columns = 0;
+let displacement = 0;
+let lastTime = 0;
+let frame = 0;
+
+const CELL = 5;
+const GRAVITY = 0.13;
+const BRUSH_RADIUS = 85;
+
+const pointer = {
+  x: 0,
+  y: 0,
+  down: false,
+  lastX: 0,
+  lastY: 0
+};
+
+function rand(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function noise(x, y) {
+  const value = Math.sin(
+    x * 127.1 + y * 311.7
+  ) * 43758.5453;
+
+  return value - Math.floor(value);
+}
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+function resetScene() {
+  columns = Math.ceil(W / CELL);
+
+  heights = [];
+  grains = [];
+  particles = [];
+
+  displacement = 0;
+  frame = 0;
+  pointer.down = false;
+
+  for (let i = 0; i < columns; i++) {
+    const x = i * CELL;
+    const t = x / W;
+
+    const dune1 =
+      Math.exp(-Math.pow((t - 0.25) / 0.2, 2)) *
+      H * 0.19;
+
+    const dune2 =
+      Math.exp(-Math.pow((t - 0.72) / 0.18, 2)) *
+      H * 0.24;
+
+    const dune3 =
+      Math.exp(-Math.pow((t - 1.05) / 0.22, 2)) *
+      H * 0.13;
+
+    const ripple =
+      Math.sin(x * 0.025) * 6 +
+      Math.sin(x * 0.064) * 2;
+
+    heights.push(
+      H * 0.07 +
+      dune1 +
+      dune2 +
+      dune3 +
+      ripple
+    );
+  }
+
+  updateCounter();
+}
+
+function updateCounter() {
+  counter.textContent =
+    "DISPLACEMENT / " +
+    String(Math.floor(displacement)).padStart(4, "0");
+}
+
+function addParticle(x, y, vx, vy) {
+  if (particles.length > 650) return;
+
+  particles.push({
+    x,
+    y,
+    vx,
+    vy,
+    life: rand(0.5, 1.5),
+    size: rand(0.5, 1.6)
+  });
+}
+
+function surfaceY(index) {
+  const i = clamp(index, 0, columns - 1);
+  return H - heights[i];
+}
+
+function moveSand(from, to, amount) {
+  if (
+    from < 0 || from >= columns ||
+    to < 0 || to >= columns ||
+    from === to
+  ) {
+    return 0;
+  }
+
+  const moved = Math.min(
+    heights[from],
+    Math.max(0, amount)
+  );
+
+  heights[from] -= moved;
+  heights[to] += moved;
+
+  return moved;
+}
+
+function disturb(x, y, dx, dy) {
+  const direction = dx >= 0 ? 1 : -1;
+  const speed = clamp(Math.hypot(dx, dy), 0, 60);
+
+  if (speed < 0.5) return;
+
+  const center = Math.floor(x / CELL);
+  const radius = Math.ceil(BRUSH_RADIUS / CELL);
+
+  let movedTotal = 0;
+
+  for (let offset = -radius; offset <= radius; offset++) {
+    const i = center + offset;
+    if (i < 0 || i >= columns) continue;
+
+    const distX = Math.abs(offset * CELL);
+    const falloff = Math.pow(
+      Math.max(0, 1 - distX / BRUSH_RADIUS),
+      2
+    );
+
+    const sy = surfaceY(i);
+    const distY = Math.abs(y - sy);
+
+    const verticalInfluence =
+      Math.max(0, 1 - distY / 125);
+
+    if (verticalInfluence <= 0) continue;
+
+    const amount =
+      speed * 0.045 *
+      falloff *
+      verticalInfluence;
+
+    const destination = i + direction * 2;
+
+    movedTotal += moveSand(
+      i,
+      destination,
+      amount
+    );
+
+    if (Math.random() < falloff * 0.28) {
+      addParticle(
+        i * CELL,
+        sy,
+        direction * rand(0.7, 3.0) +
+          dx * 0.04,
+        rand(-3.5, -0.5) + dy * 0.025
+      );
+    }
+  }
+
+  displacement += movedTotal;
+  updateCounter();
+}
+
+function settleSand() {
+  const maxSlope = 3.4;
+
+  for (let pass = 0; pass < 2; pass++) {
+    const forward = (frame + pass) % 2 === 0;
+
+    for (let n = 0; n < columns - 1; n++) {
+      const i = forward
+        ? n
+        : columns - 2 - n;
+
+      const j = i + 1;
+
+      const difference = heights[i] - heights[j];
+
+      if (Math.abs(difference) > maxSlope) {
+        const amount =
+          (Math.abs(difference) - maxSlope) *
+          GRAVITY;
+
+        if (difference > 0) {
+          moveSand(i, j, amount);
+        } else {
+          moveSand(j, i, amount);
+        }
+      }
+    }
+  }
+}
+
+function updateParticles(dt) {
+  const step = Math.min(dt * 60, 2);
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+
+    p.vy += 0.07 * step;
+    p.vx *= Math.pow(0.992, step);
+
+    p.x += p.vx * step;
+    p.y += p.vy * step;
+
+    p.life -= dt;
+
+    const col = Math.floor(p.x / CELL);
+
+    if (
+      col < 0 ||
+      col >= columns ||
+      p.life <= 0
+    ) {
+      particles.splice(i, 1);
+      continue;
+    }
+
+    if (p.y >= surfaceY(col)) {
+      particles.splice(i, 1);
+    }
+  }
+}
+
+function drawBackground() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawSand() {
+  const spacing = 5;
+
+  for (let i = 0; i < columns; i++) {
+    const x = i * CELL;
+    const top = surfaceY(i);
+
+    const count = Math.ceil(
+      heights[i] / spacing
+    );
+
+    for (let j = 0; j < count; j++) {
+      const y = top + j * spacing;
+
+      if (y > H) break;
+
+      const n = noise(i, j);
+
+      const grainX =
+        x + 0.5 + noise(i + 33, j) * CELL;
+
+      const grainY =
+        y + noise(i, j + 73) * spacing;
+
+      const depth = clamp(
+        (grainY - top) / 100,
+        0,
+        1
+      );
+
+      const opacity =
+        (0.36 + n * 0.55) *
+        (1 - depth * 0.22);
+
+      const size = 0.7 + n * 1.05;
+
+      ctx.fillStyle =
+        `rgba(255,255,255,${opacity})`;
+
+      ctx.fillRect(
+        grainX,
+        grainY,
+        size,
+        size
+      );
+    }
+  }
+
+  ctx.beginPath();
+
+  for (let i = 0; i < columns; i++) {
+    const x = i * CELL + CELL / 2;
+    const y = surfaceY(i);
+
+    if (i === 0) {
+      ctx.moveTo(x, y);
+    } else {
+      ctx.lineTo(x, y);
+    }
+  }
+
+  ctx.strokeStyle =
+    "rgba(255,255,255,0.26)";
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    ctx.fillStyle =
+      `rgba(255,255,255,${
+        clamp(p.life, 0, 0.8)
+      })`;
+
+    ctx.fillRect(
+      p.x,
+      p.y,
+      p.size,
+      p.size
+    );
+  }
+}
+
+function drawBrush() {
+  if (!pointer.down) return;
+
+  ctx.beginPath();
+
+  ctx.arc(
+    pointer.x,
+    pointer.y,
+    BRUSH_RADIUS,
+    0,
+    Math.PI * 2
+  );
+
+  ctx.strokeStyle =
+    "rgba(255,255,255,0.14)";
+  ctx.lineWidth = 0.7;
+  ctx.setLineDash([3, 7]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function render() {
+  drawBackground();
+  drawSand();
+  drawParticles();
+  drawBrush();
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min((time - lastTime) / 1000, 0.033)
+    : 1 / 60;
+
+  lastTime = time;
+  frame++;
+
+  settleSand();
+  updateParticles(dt);
+  render();
+
+  requestAnimationFrame(animate);
+}
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) {
+    return;
+  }
+
+  const p = getPointer(e);
+
+  pointer.down = true;
+  pointer.x = p.x;
+  pointer.y = p.y;
+  pointer.lastX = p.x;
+  pointer.lastY = p.y;
+
+  canvas.setPointerCapture(e.pointerId);
+});
+
+canvas.addEventListener("pointermove", e => {
+  const p = getPointer(e);
+
+  if (!pointer.down) return;
+
+  const dx = p.x - pointer.lastX;
+  const dy = p.y - pointer.lastY;
+
+  const distance = Math.hypot(dx, dy);
+  const steps = Math.max(
+    1,
+    Math.ceil(distance / 12)
+  );
+
+  for (let s = 1; s <= steps; s++) {
+    const t = s / steps;
+
+    const x = pointer.lastX + dx * t;
+    const y = pointer.lastY + dy * t;
+
+    disturb(
+      x,
+      y,
+      dx / steps,
+      dy / steps
+    );
+  }
+
+  pointer.x = p.x;
+  pointer.y = p.y;
+
+  pointer.lastX = p.x;
+  pointer.lastY = p.y;
+});
+
+function releasePointer() {
+  pointer.down = false;
+}
+
+canvas.addEventListener("pointerup", releasePointer);
+canvas.addEventListener("pointercancel", releasePointer);
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  const previous = pointer.down;
+  pointer.down = false;
+
+  render();
+
+  const link = document.createElement("a");
+
+  link.download =
+    "sand-redistribution-" +
+    Date.now() +
+    ".png";
+
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+
+  pointer.down = previous;
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>

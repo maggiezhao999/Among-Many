@@ -1,0 +1,970 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FISH — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  border: 1px solid #555;
+  color: white;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover {
+  background: white;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 28px;
+  left: 42px;
+  right: 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.instruction {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  line-height: 1.8;
+}
+
+.stats {
+  display: flex;
+  gap: 30px;
+  text-align: right;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-label {
+  color: #777;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.stat-value {
+  font-size: 20px;
+  font-weight: 300;
+}
+
+@media (max-width: 750px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  h1 {
+    font-size: 25px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .stats {
+    gap: 12px;
+  }
+
+  .stat-value {
+    font-size: 16px;
+  }
+
+  .instruction {
+    max-width: 140px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="canvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow">
+      
+    </div>
+    <h1>FISH</h1>
+  </div>
+
+  <div class="controls">
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <div class="instruction">
+    MOVE TO SWIM<br>
+    CLICK TO ATTRACT DANGER
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-label">PROTECTION</span>
+      <span class="stat-value" id="protectionValue">0%</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">NEARBY FISH</span>
+      <span class="stat-value" id="nearbyValue">0 / 48</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">DANGER</span>
+      <span class="stat-value" id="dangerValue">LOW</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+
+const protectionValue = document.getElementById("protectionValue");
+const nearbyValue = document.getElementById("nearbyValue");
+const dangerValue = document.getElementById("dangerValue");
+
+const TAU = Math.PI * 2;
+const COUNT = 48;
+
+let W, H, dpr;
+let fishes = [];
+let player;
+let predator;
+let dangerTarget = null;
+let trail = [];
+let lastTime = 0;
+let elapsed = 0;
+let nearbyCount = 0;
+let protection = 0;
+
+const mouse = {
+  x: 0,
+  y: 0,
+  active: false
+};
+
+const SETTINGS = {
+  fishSpeed: 1.9,
+  neighborRadius: 95,
+  separationRadius: 21,
+  protectionRadius: 105,
+  predatorRadius: 160,
+  playerSpeed: 4.4
+};
+
+function rand(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function limit(x, y, maximum) {
+  const length = Math.hypot(x, y);
+
+  if (length > maximum) {
+    return {
+      x: x / length * maximum,
+      y: y / length * maximum
+    };
+  }
+
+  return { x, y };
+}
+
+function steer(fish, dx, dy, strength) {
+  const d = Math.hypot(dx, dy);
+
+  if (d < 0.001) {
+    return { x: 0, y: 0 };
+  }
+
+  const desiredX = dx / d * SETTINGS.fishSpeed;
+  const desiredY = dy / d * SETTINGS.fishSpeed;
+
+  const force = limit(
+    desiredX - fish.vx,
+    desiredY - fish.vy,
+    0.085
+  );
+
+  return {
+    x: force.x * strength,
+    y: force.y * strength
+  };
+}
+
+function createFish(x, y) {
+  const angle = rand(0, TAU);
+
+  return {
+    x,
+    y,
+    vx: Math.cos(angle) * rand(0.8, 1.8),
+    vy: Math.sin(angle) * rand(0.8, 1.8),
+    size: rand(4.5, 7),
+    phase: rand(0, TAU),
+    scared: false
+  };
+}
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+function resetScene() {
+  fishes = [];
+  trail = [];
+  dangerTarget = null;
+  elapsed = 0;
+  lastTime = 0;
+
+  player = {
+    x: W * 0.48,
+    y: H * 0.53,
+    vx: 1,
+    vy: 0,
+    phase: 0,
+    size: 11
+  };
+
+  predator = {
+    x: W * 0.82,
+    y: H * 0.72,
+    vx: -0.8,
+    vy: 0,
+    size: 24,
+    phase: 0
+  };
+
+  mouse.x = player.x;
+  mouse.y = player.y;
+  mouse.active = false;
+
+  for (let i = 0; i < COUNT; i++) {
+    const angle = rand(0, TAU);
+    const radius = Math.sqrt(Math.random()) *
+      Math.min(W * 0.23, H * 0.24);
+
+    const x = player.x + Math.cos(angle) * radius;
+    const y = player.y + Math.sin(angle) * radius;
+
+    fishes.push(createFish(x, y));
+  }
+
+  protection = 0;
+  nearbyCount = 0;
+
+  updateStats();
+}
+
+function updatePlayer(step, time) {
+  const targetX = mouse.active
+    ? mouse.x
+    : W * 0.48 + Math.cos(time * 0.00035) * W * 0.08;
+
+  const targetY = mouse.active
+    ? mouse.y
+    : H * 0.53 + Math.sin(time * 0.0005) * H * 0.09;
+
+  const dx = targetX - player.x;
+  const dy = targetY - player.y;
+
+  const desired = limit(
+    dx * 0.09,
+    dy * 0.09,
+    SETTINGS.playerSpeed
+  );
+
+  const smoothing = 1 - Math.pow(0.83, step);
+
+  player.vx += (desired.x - player.vx) * smoothing;
+  player.vy += (desired.y - player.vy) * smoothing;
+
+  player.x = clamp(
+    player.x + player.vx * step,
+    20,
+    W - 20
+  );
+
+  player.y = clamp(
+    player.y + player.vy * step,
+    20,
+    H - 20
+  );
+
+  player.phase += 0.15 * step;
+
+  trail.push({ x: player.x, y: player.y });
+
+  if (trail.length > 1200) {
+    trail.shift();
+  }
+}
+
+function updatePredator(step, time) {
+  let targetX;
+  let targetY;
+
+  if (dangerTarget) {
+    targetX = dangerTarget.x;
+    targetY = dangerTarget.y;
+  } else {
+    targetX =
+      player.x + Math.cos(time * 0.00065) * 95;
+
+    targetY =
+      player.y + Math.sin(time * 0.00075) * 95;
+  }
+
+  const dx = targetX - predator.x;
+  const dy = targetY - predator.y;
+
+  let desired = limit(dx * 0.014, dy * 0.014, 1.45);
+
+  const nearbyShoal = fishes.filter(f =>
+    Math.hypot(f.x - predator.x, f.y - predator.y) < 80
+  ).length;
+
+  if (nearbyShoal > 12) {
+    const awayX = predator.x - player.x;
+    const awayY = predator.y - player.y;
+
+    const escape = limit(
+      awayX,
+      awayY,
+      2.1
+    );
+
+    desired.x += escape.x;
+    desired.y += escape.y;
+  }
+
+  predator.vx += (desired.x - predator.vx) * 0.025 * step;
+  predator.vy += (desired.y - predator.vy) * 0.025 * step;
+
+  const velocity = limit(
+    predator.vx,
+    predator.vy,
+    2
+  );
+
+  predator.vx = velocity.x;
+  predator.vy = velocity.y;
+
+  predator.x += predator.vx * step;
+  predator.y += predator.vy * step;
+
+  predator.x = clamp(predator.x, 24, W - 24);
+  predator.y = clamp(predator.y, 24, H - 24);
+
+  predator.phase += 0.1 * step;
+
+  if (dangerTarget) {
+    const distance = Math.hypot(
+      predator.x - dangerTarget.x,
+      predator.y - dangerTarget.y
+    );
+
+    if (distance < 28) {
+      dangerTarget = null;
+    }
+  }
+}
+
+function updateSchool(step, time) {
+  const snapshot = fishes.map(f => ({
+    x: f.x,
+    y: f.y,
+    vx: f.vx,
+    vy: f.vy
+  }));
+
+  const dangerDistance = Math.hypot(
+    predator.x - player.x,
+    predator.y - player.y
+  );
+
+  const dangerLevel = clamp(
+    1 - dangerDistance / 240,
+    0,
+    1
+  );
+
+  for (let i = 0; i < fishes.length; i++) {
+    const fish = fishes[i];
+    const self = snapshot[i];
+
+    let alignX = 0;
+    let alignY = 0;
+    let centerX = 0;
+    let centerY = 0;
+    let separateX = 0;
+    let separateY = 0;
+
+    let neighbors = 0;
+    let closeNeighbors = 0;
+
+    for (let j = 0; j < snapshot.length; j++) {
+      if (i === j) continue;
+
+      const other = snapshot[j];
+      const dx = other.x - self.x;
+      const dy = other.y - self.y;
+      const d = Math.hypot(dx, dy);
+
+      if (
+        d > 0.01 &&
+        d < SETTINGS.neighborRadius
+      ) {
+        alignX += other.vx;
+        alignY += other.vy;
+        centerX += other.x;
+        centerY += other.y;
+        neighbors++;
+      }
+
+      const separationDistance =
+        SETTINGS.separationRadius *
+        (1 - dangerLevel * 0.2);
+
+      if (
+        d > 0.01 &&
+        d < separationDistance
+      ) {
+        separateX -= dx / (d * d);
+        separateY -= dy / (d * d);
+        closeNeighbors++;
+      }
+    }
+
+    let ax = 0;
+    let ay = 0;
+
+    if (neighbors > 0) {
+      const alignment = steer(
+        fish,
+        alignX / neighbors,
+        alignY / neighbors,
+        0.65
+      );
+
+      const cohesion = steer(
+        fish,
+        centerX / neighbors - fish.x,
+        centerY / neighbors - fish.y,
+        0.45 + dangerLevel * 1.3
+      );
+
+      ax += alignment.x + cohesion.x;
+      ay += alignment.y + cohesion.y;
+    }
+
+    if (closeNeighbors > 0) {
+      const separation = steer(
+        fish,
+        separateX,
+        separateY,
+        1.4
+      );
+
+      ax += separation.x;
+      ay += separation.y;
+    }
+
+    const pdx = predator.x - fish.x;
+    const pdy = predator.y - fish.y;
+    const pd = Math.hypot(pdx, pdy);
+
+    fish.scared = pd < SETTINGS.predatorRadius;
+
+    if (fish.scared) {
+      const avoid = steer(
+        fish,
+        -pdx,
+        -pdy,
+        3.5 * (1 - pd / SETTINGS.predatorRadius)
+      );
+
+      ax += avoid.x;
+      ay += avoid.y;
+    }
+
+    const toPlayerX = player.x - fish.x;
+    const toPlayerY = player.y - fish.y;
+    const playerDistance = Math.hypot(
+      toPlayerX,
+      toPlayerY
+    );
+
+    if (playerDistance < 165) {
+      const shelter = steer(
+        fish,
+        toPlayerX,
+        toPlayerY,
+        0.12 + dangerLevel * 0.6
+      );
+
+      ax += shelter.x;
+      ay += shelter.y;
+    }
+
+    if (fish.x < 75) ax += 0.12;
+    if (fish.x > W - 75) ax -= 0.12;
+    if (fish.y < 100) ay += 0.12;
+    if (fish.y > H - 75) ay -= 0.12;
+
+    ax += Math.sin(time * 0.001 + fish.phase) * 0.006;
+    ay += Math.cos(time * 0.001 + fish.phase) * 0.006;
+
+    fish.vx += ax * step;
+    fish.vy += ay * step;
+
+    const velocity = limit(
+      fish.vx,
+      fish.vy,
+      SETTINGS.fishSpeed + (fish.scared ? 0.9 : 0)
+    );
+
+    fish.vx = velocity.x;
+    fish.vy = velocity.y;
+
+    fish.x = clamp(
+      fish.x + fish.vx * step,
+      8,
+      W - 8
+    );
+
+    fish.y = clamp(
+      fish.y + fish.vy * step,
+      8,
+      H - 8
+    );
+
+    fish.phase += 0.18 * step;
+  }
+}
+
+function updateStats() {
+  nearbyCount = fishes.filter(f =>
+    Math.hypot(
+      f.x - player.x,
+      f.y - player.y
+    ) < SETTINGS.protectionRadius
+  ).length;
+
+  protection = clamp(
+    Math.round(nearbyCount / 16 * 100),
+    0,
+    100
+  );
+
+  protectionValue.textContent =
+    protection + "%";
+
+  nearbyValue.textContent =
+    nearbyCount + " / " + COUNT;
+
+  const predatorDistance = Math.hypot(
+    predator.x - player.x,
+    predator.y - player.y
+  );
+
+  if (predatorDistance < 125) {
+    dangerValue.textContent = "HIGH";
+  } else if (predatorDistance < 240) {
+    dangerValue.textContent = "MEDIUM";
+  } else {
+    dangerValue.textContent = "LOW";
+  }
+}
+
+function drawFish(fish, isPlayer = false) {
+  const angle = Math.atan2(fish.vy, fish.vx);
+  const size = fish.size;
+
+  const tailMovement =
+    Math.sin(fish.phase * 2) * size * 0.2;
+
+  ctx.save();
+  ctx.translate(fish.x, fish.y);
+  ctx.rotate(angle);
+
+  ctx.beginPath();
+  ctx.moveTo(size, 0);
+
+  ctx.quadraticCurveTo(
+    0,
+    -size * 0.65,
+    -size * 0.7,
+    -size * 0.2
+  );
+
+  ctx.lineTo(
+    -size * 1.3,
+    -size * 0.65 + tailMovement
+  );
+
+  ctx.lineTo(-size * 1.05, 0);
+
+  ctx.lineTo(
+    -size * 1.3,
+    size * 0.65 + tailMovement
+  );
+
+  ctx.lineTo(
+    -size * 0.7,
+    size * 0.2
+  );
+
+  ctx.quadraticCurveTo(
+    0,
+    size * 0.65,
+    size,
+    0
+  );
+
+  ctx.closePath();
+
+  ctx.strokeStyle = isPlayer
+    ? "#fff"
+    : "rgba(255,255,255,0.63)";
+
+  ctx.lineWidth = isPlayer ? 1.4 : 0.85;
+  ctx.stroke();
+
+  if (isPlayer) {
+    ctx.fillStyle = "rgba(255,255,255,0.17)";
+    ctx.fill();
+  }
+
+  ctx.beginPath();
+  ctx.arc(
+    size * 0.55,
+    -size * 0.12,
+    isPlayer ? 1.5 : 0.8,
+    0,
+    TAU
+  );
+
+  ctx.fillStyle = "white";
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawPredator() {
+  const angle = Math.atan2(
+    predator.vy,
+    predator.vx
+  );
+
+  const size = predator.size;
+  const tail = Math.sin(predator.phase * 3) * 5;
+
+  ctx.save();
+  ctx.translate(predator.x, predator.y);
+  ctx.rotate(angle);
+
+  ctx.beginPath();
+
+  ctx.moveTo(size * 1.4, 0);
+
+  ctx.lineTo(size * 0.35, -size * 0.4);
+  ctx.lineTo(-size * 0.4, -size * 0.5);
+  ctx.lineTo(-size * 0.7, -size * 0.9);
+  ctx.lineTo(-size * 0.9, -size * 0.35);
+
+  ctx.lineTo(-size * 1.2, -size * 0.65 + tail);
+  ctx.lineTo(-size * 1.0, 0);
+  ctx.lineTo(-size * 1.2, size * 0.65 + tail);
+
+  ctx.lineTo(-size * 0.7, size * 0.45);
+  ctx.lineTo(size * 0.35, size * 0.4);
+
+  ctx.closePath();
+
+  ctx.strokeStyle = "rgba(255,255,255,0.85)";
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(size * 0.8, -3, 2, 0, TAU);
+  ctx.fillStyle = "white";
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawTrail() {
+  if (trail.length < 2) return;
+
+  ctx.beginPath();
+  ctx.moveTo(trail[0].x, trail[0].y);
+
+  for (let i = 1; i < trail.length; i++) {
+    ctx.lineTo(trail[i].x, trail[i].y);
+  }
+
+  ctx.strokeStyle = "rgba(255,255,255,0.16)";
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+}
+
+function drawProtection() {
+  const radius = SETTINGS.protectionRadius;
+
+  ctx.beginPath();
+  ctx.arc(
+    player.x,
+    player.y,
+    radius,
+    0,
+    TAU
+  );
+
+  ctx.strokeStyle =
+    `rgba(255,255,255,${0.04 + protection / 100 * 0.16})`;
+
+  ctx.lineWidth = 0.75;
+  ctx.setLineDash([2, 7]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.beginPath();
+
+  ctx.arc(
+    player.x,
+    player.y,
+    18,
+    0,
+    TAU
+  );
+
+  ctx.strokeStyle = "rgba(255,255,255,0.32)";
+  ctx.lineWidth = 0.65;
+  ctx.stroke();
+}
+
+function drawDanger() {
+  const distance = Math.hypot(
+    predator.x - player.x,
+    predator.y - player.y
+  );
+
+  if (distance > 240) return;
+
+  const alpha = (1 - distance / 240) * 0.22;
+
+  ctx.beginPath();
+
+  ctx.arc(
+    predator.x,
+    predator.y,
+    SETTINGS.predatorRadius,
+    0,
+    TAU
+  );
+
+  ctx.strokeStyle =
+    `rgba(255,255,255,${alpha})`;
+
+  ctx.lineWidth = 0.6;
+  ctx.setLineDash([3, 8]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function render() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+
+  drawTrail();
+  drawProtection();
+  drawDanger();
+
+  for (const fish of fishes) {
+    drawFish(fish);
+  }
+
+  drawFish(player, true);
+  drawPredator();
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min((time - lastTime) / 1000, 0.033)
+    : 1 / 60;
+
+  lastTime = time;
+  elapsed += dt;
+
+  const step = dt * 60;
+
+  updatePlayer(step, time);
+  updateSchool(step, time);
+  updatePredator(step, time);
+  updateStats();
+
+  render();
+
+  requestAnimationFrame(animate);
+}
+
+function pointerPosition(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+canvas.addEventListener("pointermove", e => {
+  const point = pointerPosition(e);
+
+  mouse.x = point.x;
+  mouse.y = point.y;
+  mouse.active = true;
+});
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) {
+    return;
+  }
+
+  const point = pointerPosition(e);
+
+  mouse.x = point.x;
+  mouse.y = point.y;
+  mouse.active = true;
+
+  dangerTarget = {
+    x: point.x,
+    y: point.y
+  };
+});
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  render();
+
+  const link = document.createElement("a");
+
+  link.download =
+    "fish-protection-" + Date.now() + ".png";
+
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>

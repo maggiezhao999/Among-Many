@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STAR / Constellation — Archive of Influence</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden}
+body{background:#050505;color:#fff;font-family:Arial,Helvetica,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+header{position:fixed;top:0;left:0;right:0;z-index:10;padding:32px 42px;display:flex;justify-content:space-between;align-items:flex-start;gap:20px;pointer-events:none}
+.eyebrow{color:#888;font-size:10px;letter-spacing:2px;margin-bottom:15px}h1{font-size:clamp(25px,3.4vw,46px);font-weight:400;letter-spacing:.09em;margin:0 0 14px}
+.description{font-size:12px;line-height:1.9;color:#aaa;max-width:460px}.controls{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;pointer-events:auto}
+button{background:transparent;border:1px solid #555;color:#fff;padding:12px 15px;font-size:10px;letter-spacing:1.5px;cursor:pointer}button:hover{background:#fff;color:#000}
+footer{position:fixed;bottom:29px;left:42px;right:42px;z-index:10;display:flex;justify-content:space-between;gap:20px;pointer-events:none;color:#888;font-size:10px;letter-spacing:1.5px}
+#counter{color:#ddd}
+@media(max-width:700px){header{padding:20px;flex-direction:column;gap:14px}h1{font-size:26px}.description{font-size:11px}.controls{justify-content:flex-start}button{padding:10px;font-size:9px}footer{left:20px;right:20px;font-size:9px}}
+</style>
+</head>
+<body>
+<canvas id="starCanvas"></canvas>
+<header><div><div class="eyebrow"></div><h1>STAR</h1><div class="description"></div></div><div class="controls"><button id="undoBtn">UNDO</button><button id="resetBtn">RESET</button><button id="saveBtn">SAVE TRACE ↗</button></div></header>
+<footer><span id="hint">CLICK STARS TO MAKE A CONNECTION</span><span id="counter">CONNECTIONS / 000</span></footer>
+<script>
+const canvas=document.getElementById('starCanvas');
+const ctx=canvas.getContext('2d');
+const counter=document.getElementById('counter');
+const hint=document.getElementById('hint');
+let W=0,H=0,dpr=1,stars=[],edges=[],selected=null,hovered=null,drag=null;
+const COUNT=65;
+const mouse={x:0,y:0};
+function random(min,max){return min+Math.random()*(max-min)}
+function makeStars(){
+  stars=Array.from({length:COUNT},(_,id)=>({id,x:random(.05,.95)*W,y:random(.16,.88)*H,r:random(1.15,2.8),phase:random(0,Math.PI*2),speed:random(.35,1.25)}));
+  edges=[];selected=null;hovered=null;drag=null;updateCount();
+}
+function updateCount(){counter.textContent='CONNECTIONS / '+String(edges.length).padStart(3,'0')}
+function resize(){
+  const oldW=W,oldH=H;
+  W=innerWidth;H=innerHeight;dpr=Math.min(devicePixelRatio||1,2);
+  canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  if(!stars.length){makeStars()}
+  else{stars.forEach(s=>{s.x=Math.min(W-12,Math.max(12,s.x*W/oldW));s.y=Math.min(H-12,Math.max(12,s.y*H/oldH))})}
+}
+window.addEventListener('resize',resize);
+function point(e){const rect=canvas.getBoundingClientRect();return{x:e.clientX-rect.left,y:e.clientY-rect.top}}
+function findStar(p){let best=null,bestDistance=18;for(const s of stars){const d=Math.hypot(s.x-p.x,s.y-p.y);if(d<bestDistance){best=s;bestDistance=d}}return best}
+function connect(a,b){
+  if(a.id===b.id){selected=null;return}
+  if(!edges.some(e=>(e[0]===a.id&&e[1]===b.id)||(e[0]===b.id&&e[1]===a.id))){edges.push([a.id,b.id]);updateCount()}
+  selected=null;
+}
+canvas.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  const p=point(e),star=findStar(p);mouse.x=p.x;mouse.y=p.y;
+  if(star){drag={star,start:p,last:p,moved:false};canvas.setPointerCapture(e.pointerId)}
+  else{selected=null;hint.textContent='SELECT TWO STARS TO MAKE A CONNECTION'}
+});
+canvas.addEventListener('pointermove',e=>{
+  const p=point(e);mouse.x=p.x;mouse.y=p.y;hovered=findStar(p);
+  if(drag){const s=drag.star;if(Math.hypot(p.x-drag.start.x,p.y-drag.start.y)>5)drag.moved=true;
+    if(drag.moved){s.x=Math.max(8,Math.min(W-8,p.x));s.y=Math.max(8,Math.min(H-8,p.y));hint.textContent='DRAG TO REARRANGE YOUR CONSTELLATION'}
+    drag.last=p;
+  }
+});
+canvas.addEventListener('pointerup',e=>{
+  if(!drag)return;
+  const s=drag.star,moved=drag.moved;drag=null;
+  if(!moved){if(selected&&selected.id!==s.id){connect(selected,s);hint.textContent='CONNECTION ADDED — KEEP EXPLORING'}
+    else if(selected&&selected.id===s.id){selected=null;hint.textContent='SELECTION CLEARED'}
+    else{selected=s;hint.textContent='SELECT ANOTHER STAR TO CONNECT'}}
+});
+canvas.addEventListener('pointercancel',()=>{drag=null});
+document.getElementById('undoBtn').addEventListener('click',()=>{edges.pop();updateCount();selected=null});
+document.getElementById('resetBtn').addEventListener('click',()=>{makeStars();hint.textContent='SELECT TWO STARS TO MAKE A CONNECTION'});
+function render(t){
+  ctx.fillStyle='#050505';ctx.fillRect(0,0,W,H);
+  // A subtle field of ambient stars, distinct from selectable archive stars.
+  ctx.lineWidth=.75;
+  edges.forEach(([a,b])=>{let s=stars[a],v=stars[b];ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(v.x,v.y);ctx.strokeStyle='rgba(255,255,255,.66)';ctx.stroke()});
+  if(selected){ctx.beginPath();ctx.moveTo(selected.x,selected.y);ctx.lineTo(mouse.x,mouse.y);ctx.strokeStyle='rgba(255,255,255,.18)';ctx.setLineDash([3,6]);ctx.stroke();ctx.setLineDash([])}
+  for(const s of stars){
+    const active=(selected===s||hovered===s);
+    const glow=.62+.25*Math.sin(t*.001*s.speed+s.phase);
+    ctx.beginPath();ctx.arc(s.x,s.y,s.r*(active?1.7:1),0,Math.PI*2);ctx.fillStyle=`rgba(255,255,255,${active?1:glow})`;ctx.fill();
+    if(active){ctx.beginPath();ctx.arc(s.x,s.y,10,0,Math.PI*2);ctx.strokeStyle='rgba(255,255,255,.38)';ctx.lineWidth=.7;ctx.stroke()}
+    else if(s.r>2.4){ctx.beginPath();ctx.arc(s.x,s.y,5.5,0,Math.PI*2);ctx.fillStyle='rgba(255,255,255,.035)';ctx.fill()}
+  }
+  requestAnimationFrame(render);
+}
+document.getElementById('saveBtn').addEventListener('click',()=>{
+  // Export only the artwork, not the page UI.
+  const link=document.createElement('a');link.download='star-constellation-'+Date.now()+'.png';link.href=canvas.toDataURL('image/png');link.click();
+});
+resize();requestAnimationFrame(render);
+</script>
+</body>
+</html>

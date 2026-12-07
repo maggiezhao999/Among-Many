@@ -1,0 +1,574 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DOMINO — Archive of Influence</title>
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+button {
+  background: transparent;
+  border: 1px solid #555;
+  color: white;
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover {
+  background: white;
+  color: #050505;
+}
+
+footer {
+  position: fixed;
+  bottom: 28px;
+  left: 42px;
+  right: 42px;
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  z-index: 10;
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  pointer-events: none;
+}
+
+@media (max-width: 700px) {
+  header {
+    padding: 22px;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+  }
+
+  h1 {
+    font-size: 23px;
+  }
+
+  button {
+    font-size: 9px;
+    padding: 10px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="canvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow"></div>
+    <h1>DOMINO </h1>
+  </div>
+
+  <div class="controls">
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <span>CLICK TO PUSH / DRAG TO REARRANGE</span>
+  <span id="counter">FALLEN / 000</span>
+</footer>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+const counter = document.getElementById("counter");
+
+let W, H, dpr;
+let dominoes = [];
+let dragging = null;
+let pointerStart = null;
+let lastTime = 0;
+
+const SPACING = 24;
+const TILE_HEIGHT = 33;
+const TILE_WIDTH = 9;
+const FALL_SPEED = 3.5;
+const TRIGGER_ANGLE = 0.7;
+const MAX_GAP = 40;
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  resetScene();
+}
+
+function samplePath(path, spacing) {
+  const result = [];
+  let carry = 0;
+
+  if (path.length === 0) return result;
+
+  result.push({ ...path[0] });
+
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1];
+    const b = path[i];
+
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const distance = Math.hypot(dx, dy);
+
+    if (distance === 0) continue;
+
+    let used = 0;
+
+    while (carry + distance - used >= spacing) {
+      const step = spacing - carry;
+      used += step;
+
+      const t = used / distance;
+
+      result.push({
+        x: a.x + dx * t,
+        y: a.y + dy * t
+      });
+
+      carry = 0;
+    }
+
+    carry += distance - used;
+  }
+
+  return result;
+}
+
+function createRoute() {
+  const path = [];
+
+  const left = Math.min(100, W * 0.13);
+  const right = W - left;
+
+  const top = Math.max(165, H * 0.29);
+  const bottom = H - 110;
+
+  const rowCount = H > 650 ? 4 : 3;
+  const rowGap = Math.max(
+    45,
+    Math.min(88, (bottom - top) / (rowCount - 1))
+  );
+
+  const turnR = rowGap / 2;
+
+  for (let row = 0; row < rowCount; row++) {
+    const y = top + row * rowGap;
+    const toRight = row % 2 === 0;
+
+    const startX = toRight ? left : right;
+    const endX = toRight ? right : left;
+
+    const steps = Math.max(
+      2,
+      Math.floor((right - left) / 6)
+    );
+
+    for (let j = 0; j <= steps; j++) {
+      const t = j / steps;
+
+      path.push({
+        x: startX + (endX - startX) * t,
+        y
+      });
+    }
+
+    if (row === rowCount - 1) break;
+
+    const cx = endX;
+    const cy = y + turnR;
+
+    for (let j = 1; j <= 30; j++) {
+      const t = j / 30;
+
+      const angle = toRight
+        ? -Math.PI / 2 + t * Math.PI
+        : -Math.PI / 2 - t * Math.PI;
+
+      path.push({
+        x: cx + Math.cos(angle) * turnR,
+        y: cy + Math.sin(angle) * turnR
+      });
+    }
+  }
+
+  return samplePath(path, SPACING);
+}
+
+class Domino {
+  constructor(x, y, index) {
+    this.x = x;
+    this.y = y;
+    this.index = index;
+
+    this.angle = 0;
+    this.falling = false;
+    this.fallen = false;
+    this.triggeredNext = false;
+
+    this.dragged = false;
+    this.direction = 0;
+
+    this.width = TILE_WIDTH;
+    this.height = TILE_HEIGHT;
+  }
+
+  push() {
+    if (this.falling || this.fallen) return;
+
+    this.falling = true;
+
+    const next = dominoes[this.index + 1];
+
+    if (next) {
+      this.direction = Math.atan2(
+        next.y - this.y,
+        next.x - this.x
+      );
+    }
+  }
+
+  update(dt) {
+    if (!this.falling || this.dragged) return;
+
+    this.angle += FALL_SPEED * dt;
+
+    if (
+      this.angle >= TRIGGER_ANGLE &&
+      !this.triggeredNext
+    ) {
+      this.triggeredNext = true;
+
+      const next = dominoes[this.index + 1];
+
+      if (next) {
+        const distance = Math.hypot(
+          next.x - this.x,
+          next.y - this.y
+        );
+
+        if (distance <= MAX_GAP) {
+          next.push();
+        }
+      }
+    }
+
+    if (this.angle >= Math.PI / 2) {
+      this.angle = Math.PI / 2;
+      this.falling = false;
+      this.fallen = true;
+    }
+  }
+
+  draw() {
+    ctx.save();
+
+    ctx.translate(this.x, this.y);
+
+    const rotation = this.angle;
+
+    if (this.fallen || this.falling) {
+      ctx.rotate(this.direction + Math.PI / 2);
+      ctx.rotate(-Math.PI / 2 + rotation);
+    }
+
+    const w = this.width;
+    const h = this.height;
+
+    ctx.fillStyle = this.dragged
+      ? "#fff"
+      : "rgba(255,255,255,0.88)";
+
+    ctx.fillRect(
+      -w / 2,
+      -h,
+      w,
+      h
+    );
+
+    ctx.strokeStyle = "rgba(255,255,255,0.95)";
+    ctx.lineWidth = 0.7;
+
+    ctx.strokeRect(
+      -w / 2,
+      -h,
+      w,
+      h
+    );
+
+    ctx.fillStyle = "#050505";
+
+    for (let i = 0; i < 2; i++) {
+      ctx.beginPath();
+
+      ctx.arc(
+        0,
+        -h * (0.34 + i * 0.32),
+        1.3,
+        0,
+        Math.PI * 2
+      );
+
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
+function resetScene() {
+  const positions = createRoute();
+
+  dominoes = positions.map((p, i) => {
+    return new Domino(p.x, p.y, i);
+  });
+
+  dragging = null;
+  pointerStart = null;
+
+  updateCounter();
+}
+
+function updateCounter() {
+  const fallen = dominoes.filter(
+    d => d.fallen
+  ).length;
+
+  counter.textContent =
+    "FALLEN / " +
+    String(fallen).padStart(3, "0") +
+    " / " +
+    String(dominoes.length).padStart(3, "0");
+}
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+function findDomino(x, y) {
+  let nearest = null;
+  let minDistance = 22;
+
+  for (const domino of dominoes) {
+    const distance = Math.hypot(
+      domino.x - x,
+      domino.y - y
+    );
+
+    if (distance < minDistance) {
+      minDistance = distance;
+      nearest = domino;
+    }
+  }
+
+  return nearest;
+}
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) {
+    return;
+  }
+
+  const p = getPointer(e);
+  const selected = findDomino(p.x, p.y);
+
+  if (!selected) return;
+
+  canvas.setPointerCapture(e.pointerId);
+
+  dragging = selected;
+
+  pointerStart = {
+    x: p.x,
+    y: p.y,
+    moved: false,
+    offsetX: selected.x - p.x,
+    offsetY: selected.y - p.y
+  };
+});
+
+canvas.addEventListener("pointermove", e => {
+  if (!dragging || !pointerStart) return;
+
+  const p = getPointer(e);
+
+  const distance = Math.hypot(
+    p.x - pointerStart.x,
+    p.y - pointerStart.y
+  );
+
+  if (distance > 6) {
+    pointerStart.moved = true;
+  }
+
+  if (pointerStart.moved) {
+    dragging.dragged = true;
+
+    dragging.x = Math.max(
+      15,
+      Math.min(W - 15, p.x + pointerStart.offsetX)
+    );
+
+    dragging.y = Math.max(
+      45,
+      Math.min(H - 15, p.y + pointerStart.offsetY)
+    );
+  }
+});
+
+function releasePointer() {
+  if (!dragging) return;
+
+  if (pointerStart && !pointerStart.moved) {
+    dragging.push();
+  }
+
+  dragging.dragged = false;
+  dragging = null;
+  pointerStart = null;
+}
+
+canvas.addEventListener("pointerup", releasePointer);
+canvas.addEventListener("pointercancel", () => {
+  if (dragging) dragging.dragged = false;
+
+  dragging = null;
+  pointerStart = null;
+});
+
+function drawBackground() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawDominoes() {
+  for (const domino of dominoes) {
+    domino.draw();
+  }
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min((time - lastTime) / 1000, 0.033)
+    : 1 / 60;
+
+  lastTime = time;
+
+  drawBackground();
+
+  for (const domino of dominoes) {
+    domino.update(dt);
+  }
+
+  drawDominoes();
+  updateCounter();
+
+  requestAnimationFrame(animate);
+}
+
+resetBtn.addEventListener("click", resetScene);
+
+saveBtn.addEventListener("click", () => {
+  drawBackground();
+  drawDominoes();
+
+  const link = document.createElement("a");
+
+  link.download =
+    "domino-chain-reaction-" + Date.now() + ".png";
+
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

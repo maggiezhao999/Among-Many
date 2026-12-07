@@ -1,0 +1,777 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FIREFLY — Archive of Influence</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: #050505;
+  color: white;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* HEADER */
+
+header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 35px 42px;
+
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+
+  z-index: 10;
+  pointer-events: none;
+}
+
+.eyebrow {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+h1 {
+  margin: 0 0 14px;
+  font-size: clamp(25px, 3.5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+}
+
+.description {
+  color: #999;
+  font-size: 12px;
+  line-height: 1.9;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+button {
+  border: 1px solid #555;
+  background: transparent;
+  color: white;
+
+  padding: 12px 15px;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+button:hover {
+  background: white;
+  color: black;
+}
+
+/* FOOTER */
+
+footer {
+  position: fixed;
+  bottom: 30px;
+  left: 42px;
+  right: 42px;
+
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+
+  pointer-events: none;
+  z-index: 10;
+}
+
+.instruction {
+  color: #777;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+}
+
+.stats {
+  display: flex;
+  gap: 30px;
+  text-align: right;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-label {
+  color: #777;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.stat-value {
+  color: white;
+  font-size: 19px;
+  font-weight: 300;
+}
+
+@media(max-width:700px) {
+  header {
+    padding: 22px;
+    flex-direction: column;
+  }
+
+  footer {
+    left: 22px;
+    right: 22px;
+    gap: 10px;
+  }
+
+  .description {
+    font-size: 11px;
+  }
+
+  button {
+    padding: 10px;
+    font-size: 9px;
+  }
+
+  .instruction {
+    max-width: 125px;
+    line-height: 1.8;
+  }
+
+  .stats {
+    gap: 15px;
+  }
+
+  .stat-value {
+    font-size: 15px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="fireflyCanvas"></canvas>
+
+<header>
+  <div>
+    <div class="eyebrow">
+     
+    </div>
+
+    <h1>FIREFLY</h1>
+
+    <div class="description">
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="pulseBtn">PULSE</button>
+    <button id="resetBtn">RESET</button>
+    <button id="saveBtn">SAVE TRACE ↗</button>
+  </div>
+</header>
+
+<footer>
+  <div class="instruction">
+    CLICK A FIREFLY / DRAG 
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-label">FIREFLIES</span>
+      <span class="stat-value" id="countValue">70</span>
+    </div>
+
+    <div class="stat">
+      <span class="stat-label">SYNCHRONIZATION</span>
+      <span class="stat-value" id="syncValue">0%</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+// ------------------------------------
+// SETUP
+// ------------------------------------
+
+const canvas = document.getElementById("fireflyCanvas");
+const ctx = canvas.getContext("2d");
+
+const pulseBtn = document.getElementById("pulseBtn");
+const resetBtn = document.getElementById("resetBtn");
+const saveBtn = document.getElementById("saveBtn");
+
+const countValue = document.getElementById("countValue");
+const syncValue = document.getElementById("syncValue");
+
+let W, H, dpr;
+let fireflies = [];
+let leader = null;
+let dragging = false;
+let lastTime = 0;
+
+const TWO_PI = Math.PI * 2;
+
+const SETTINGS = {
+  count: 70,
+  influenceRadius: 210,
+  neighborRadius: 145,
+  naturalCoupling: 0.75,
+  leaderCoupling: 4.0,
+  driftSpeed: 0.25
+};
+
+const pointer = {
+  x: 0,
+  y: 0
+};
+
+// ------------------------------------
+// CANVAS
+// ------------------------------------
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+window.addEventListener("resize", resize);
+
+// ------------------------------------
+// FIREFLY
+// ------------------------------------
+
+class Firefly {
+  constructor(id) {
+    this.id = id;
+
+    this.x = 50 + Math.random() * Math.max(1, W - 100);
+    this.y = 50 + Math.random() * Math.max(1, H - 100);
+
+    this.vx = (Math.random() - 0.5) * 0.35;
+    this.vy = (Math.random() - 0.5) * 0.35;
+
+    // Each firefly starts at a different phase
+    this.phase = Math.random() * TWO_PI;
+
+    // Natural blinking rhythm
+    this.frequency = 1.8 + Math.random() * 0.7;
+
+    this.size = 1.5 + Math.random() * 1.3;
+    this.offset = Math.random() * TWO_PI;
+
+    this.flash = 0;
+    this.brightness = 0;
+    this.isLeader = false;
+  }
+
+  move(dt, time) {
+    if (this.isLeader && dragging) {
+      const dx = pointer.x - this.x;
+      const dy = pointer.y - this.y;
+
+      const smoothing = 1 - Math.exp(-12 * dt);
+
+      this.x += dx * smoothing;
+      this.y += dy * smoothing;
+      return;
+    }
+
+    // Slow organic floating motion
+    this.vx += Math.sin(
+      time * 0.00035 + this.offset
+    ) * 0.007;
+
+    this.vy += Math.cos(
+      time * 0.0003 + this.offset
+    ) * 0.007;
+
+    this.vx *= 0.99;
+    this.vy *= 0.99;
+
+    const speed = Math.hypot(this.vx, this.vy);
+
+    if (speed > SETTINGS.driftSpeed) {
+      this.vx = this.vx / speed * SETTINGS.driftSpeed;
+      this.vy = this.vy / speed * SETTINGS.driftSpeed;
+    }
+
+    const step = dt * 60;
+
+    this.x += this.vx * step;
+    this.y += this.vy * step;
+
+    // Keep within screen
+    const margin = 15;
+
+    if (this.x < margin || this.x > W - margin) {
+      this.vx *= -1;
+      this.x = Math.max(margin, Math.min(W - margin, this.x));
+    }
+
+    if (this.y < margin || this.y > H - margin) {
+      this.vy *= -1;
+      this.y = Math.max(margin, Math.min(H - margin, this.y));
+    }
+  }
+
+  draw() {
+    const x = this.x;
+    const y = this.y;
+
+    // Narrow glow at each flash peak
+    const glowRadius = 5 + this.brightness * 25;
+
+    const gradient = ctx.createRadialGradient(
+      x, y, 0,
+      x, y, glowRadius
+    );
+
+    const alpha = this.brightness;
+
+    gradient.addColorStop(
+      0,
+      `rgba(255,255,255,${0.65 * alpha})`
+    );
+
+    gradient.addColorStop(
+      0.15,
+      `rgba(255,255,255,${0.3 * alpha})`
+    );
+
+    gradient.addColorStop(
+      0.5,
+      `rgba(255,255,255,${0.06 * alpha})`
+    );
+
+    gradient.addColorStop(
+      1,
+      "rgba(255,255,255,0)"
+    );
+
+    ctx.beginPath();
+    ctx.arc(x, y, glowRadius, 0, TWO_PI);
+    ctx.fillStyle = gradient;
+    ctx.fill();
+
+    // Small visible core
+    ctx.beginPath();
+    ctx.arc(
+      x, y,
+      this.size + this.brightness * 1.5,
+      0, TWO_PI
+    );
+
+    ctx.fillStyle =
+      `rgba(255,255,255,${0.22 + alpha * 0.78})`;
+
+    ctx.fill();
+
+    // Selected leader indicator
+    if (this.isLeader) {
+      ctx.beginPath();
+      ctx.arc(x, y, 12, 0, TWO_PI);
+
+      ctx.strokeStyle = "rgba(255,255,255,0.65)";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(x, y, SETTINGS.influenceRadius, 0, TWO_PI);
+
+      ctx.strokeStyle = "rgba(255,255,255,0.06)";
+      ctx.lineWidth = 0.6;
+      ctx.setLineDash([3, 7]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+}
+
+// ------------------------------------
+// INITIALIZE
+// ------------------------------------
+
+function createFireflies() {
+  fireflies = [];
+  leader = null;
+  dragging = false;
+
+  for (let i = 0; i < SETTINGS.count; i++) {
+    fireflies.push(new Firefly(i));
+  }
+
+  countValue.textContent = fireflies.length;
+  updateSynchronization();
+}
+
+// ------------------------------------
+// SYNCHRONIZATION
+// ------------------------------------
+
+// Phase synchronization is based on a
+// simplified coupled-oscillator model.
+
+function updateRhythms(dt) {
+  // Calculate changes from the same
+  // previous state for all fireflies.
+
+  const nextPhases = [];
+
+  for (const a of fireflies) {
+    let coupling = 0;
+
+    if (a !== leader) {
+      let neighborInfluence = 0;
+      let neighborWeight = 0;
+
+      for (const b of fireflies) {
+        if (a === b) continue;
+
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const distance = Math.hypot(dx, dy);
+
+        if (distance < SETTINGS.neighborRadius) {
+          const weight =
+            1 - distance / SETTINGS.neighborRadius;
+
+          neighborInfluence +=
+            Math.sin(b.phase - a.phase) * weight;
+
+          neighborWeight += weight;
+        }
+      }
+
+      if (neighborWeight > 0) {
+        coupling += SETTINGS.naturalCoupling *
+          neighborInfluence / neighborWeight;
+      }
+
+      // Stronger influence from leader
+      if (leader) {
+        const dx = a.x - leader.x;
+        const dy = a.y - leader.y;
+        const distance = Math.hypot(dx, dy);
+
+        if (distance < SETTINGS.influenceRadius) {
+          const strength =
+            1 - distance / SETTINGS.influenceRadius;
+
+          coupling += SETTINGS.leaderCoupling *
+            strength *
+            Math.sin(leader.phase - a.phase);
+        }
+      }
+    }
+
+    const rate = a.isLeader ? 2.3 : a.frequency;
+
+    nextPhases.push(
+      (a.phase + (rate + coupling) * dt + TWO_PI)
+      % TWO_PI
+    );
+  }
+
+  fireflies.forEach((fly, i) => {
+    fly.phase = nextPhases[i];
+
+    // A concentrated flash near phase zero
+    const flashShape =
+      Math.pow(
+        Math.max(0, Math.cos(fly.phase)),
+        18
+      );
+
+    fly.flash *= Math.exp(-4 * dt);
+
+    fly.brightness = Math.min(
+      1,
+      0.08 + flashShape * 0.92 + fly.flash
+    );
+  });
+}
+
+// ------------------------------------
+// SYNCHRONIZATION MEASUREMENT
+// ------------------------------------
+
+function updateSynchronization() {
+  let sumX = 0;
+  let sumY = 0;
+
+  for (const fly of fireflies) {
+    sumX += Math.cos(fly.phase);
+    sumY += Math.sin(fly.phase);
+  }
+
+  const order = Math.hypot(sumX, sumY) /
+    Math.max(1, fireflies.length);
+
+  syncValue.textContent =
+    Math.round(order * 100) + "%";
+}
+
+// ------------------------------------
+// POINTER INPUT
+// ------------------------------------
+
+function getPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+}
+
+function nearestFirefly(x, y) {
+  let nearest = null;
+  let minDistance = 24;
+
+  for (const fly of fireflies) {
+    const d = Math.hypot(
+      fly.x - x,
+      fly.y - y
+    );
+
+    if (d < minDistance) {
+      minDistance = d;
+      nearest = fly;
+    }
+  }
+
+  return nearest;
+}
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+
+  const p = getPointer(e);
+
+  pointer.x = p.x;
+  pointer.y = p.y;
+
+  const selected = nearestFirefly(p.x, p.y);
+
+  if (!selected) return;
+
+  if (leader) {
+    leader.isLeader = false;
+  }
+
+  leader = selected;
+  leader.isLeader = true;
+
+  dragging = true;
+  canvas.setPointerCapture(e.pointerId);
+});
+
+canvas.addEventListener("pointermove", e => {
+  if (!dragging) return;
+
+  const p = getPointer(e);
+  pointer.x = p.x;
+  pointer.y = p.y;
+});
+
+function stopDragging() {
+  dragging = false;
+}
+
+canvas.addEventListener("pointerup", stopDragging);
+canvas.addEventListener("pointercancel", stopDragging);
+
+// ------------------------------------
+// PULSE
+// ------------------------------------
+
+pulseBtn.addEventListener("click", () => {
+  if (!leader) {
+    // Select a firefly automatically
+    leader = fireflies[Math.floor(fireflies.length / 2)];
+    leader.isLeader = true;
+  }
+
+  // Force a bright flash at the leader
+  leader.phase = 0;
+  leader.flash = 1;
+
+  // Nearby fireflies respond to this pulse
+  for (const fly of fireflies) {
+    if (fly === leader) continue;
+
+    const distance = Math.hypot(
+      fly.x - leader.x,
+      fly.y - leader.y
+    );
+
+    if (distance < SETTINGS.influenceRadius) {
+      const strength =
+        1 - distance / SETTINGS.influenceRadius;
+
+      // Pull their phases towards the leader.
+      const difference = Math.atan2(
+        Math.sin(leader.phase - fly.phase),
+        Math.cos(leader.phase - fly.phase)
+      );
+
+      fly.phase = (
+        fly.phase + difference * strength * 0.65 +
+        TWO_PI
+      ) % TWO_PI;
+
+      fly.flash = Math.max(
+        fly.flash,
+        strength * 0.5
+      );
+    }
+  }
+});
+
+// ------------------------------------
+// DRAW CONNECTIONS
+// ------------------------------------
+
+function drawInfluence() {
+  if (!leader) return;
+
+  for (const fly of fireflies) {
+    if (fly === leader) continue;
+
+    const distance = Math.hypot(
+      fly.x - leader.x,
+      fly.y - leader.y
+    );
+
+    if (distance > SETTINGS.influenceRadius) continue;
+
+    const phaseSimilarity =
+      (Math.cos(fly.phase - leader.phase) + 1) / 2;
+
+    const proximity =
+      1 - distance / SETTINGS.influenceRadius;
+
+    const alpha =
+      proximity * phaseSimilarity * 0.13;
+
+    ctx.beginPath();
+    ctx.moveTo(leader.x, leader.y);
+    ctx.lineTo(fly.x, fly.y);
+
+    ctx.strokeStyle =
+      `rgba(255,255,255,${alpha})`;
+
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+  }
+}
+
+// ------------------------------------
+// ANIMATION
+// ------------------------------------
+
+function renderScene() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+
+  drawInfluence();
+
+  for (const fly of fireflies) {
+    fly.draw();
+  }
+}
+
+function animate(time) {
+  const dt = lastTime
+    ? Math.min((time - lastTime) / 1000, 0.033)
+    : 1 / 60;
+
+  lastTime = time;
+
+  for (const fly of fireflies) {
+    fly.move(dt, time);
+  }
+
+  updateRhythms(dt);
+  updateSynchronization();
+  renderScene();
+
+  requestAnimationFrame(animate);
+}
+
+// ------------------------------------
+// RESET
+// ------------------------------------
+
+resetBtn.addEventListener("click", () => {
+  createFireflies();
+});
+
+// ------------------------------------
+// SAVE TRACE
+// ------------------------------------
+
+saveBtn.addEventListener("click", () => {
+  renderScene();
+
+  const link = document.createElement("a");
+
+  link.download =
+    "firefly-synchronization-" +
+    Date.now() + ".png";
+
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+});
+
+// ------------------------------------
+// START
+// ------------------------------------
+
+resize();
+createFireflies();
+requestAnimationFrame(animate);
+
+</script>
+</body>
+</html>
